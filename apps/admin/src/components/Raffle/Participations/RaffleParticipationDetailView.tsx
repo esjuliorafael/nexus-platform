@@ -166,7 +166,6 @@ export const RaffleParticipationDetailView: React.FC<RaffleParticipationDetailVi
 
   useEffect(() => {
     setDetail(participation);
-    setPrivateLink(null);
   }, [participation]);
 
   useEffect(() => {
