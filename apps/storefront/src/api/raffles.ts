@@ -41,7 +41,25 @@ export interface RaffleParticipationLookupResponse {
   message: string;
 }
 
-export interface RaffleParticipationAccessResponse {
+interface RaffleParticipationAccessRaffle {
+  id: number;
+  title: string;
+  image: string | null;
+  drawDate: string | null;
+}
+
+export interface RaffleParticipationStatusAccessResponse {
+  accessType: "STATUS_ONLY";
+  status: "NOT_COMPLETED" | "PAYMENT_PENDING" | "PAYMENT_REVIEW";
+  statusTitle: string;
+  statusMessage: string;
+  participantName: string;
+  raffle: RaffleParticipationAccessRaffle;
+  expiresAt: string | null;
+}
+
+export interface RaffleParticipationConsolidatedAccessResponse {
+  accessType: "CONSOLIDATED";
   bankInfo: {
     source: "SPECIALIZED" | "MAIN";
     label: string;
@@ -52,11 +70,7 @@ export interface RaffleParticipationAccessResponse {
     card: string | null;
   } | null;
   participantName: string;
-  raffle: {
-    id: number;
-    title: string;
-    image: string | null;
-    drawDate: string | null;
+  raffle: RaffleParticipationAccessRaffle & {
     resultPublishedAt: string | null;
     opportunities: number;
     ticketPrice: number;
@@ -85,6 +99,10 @@ export interface RaffleParticipationAccessResponse {
   }>;
   expiresAt: string | null;
 }
+
+export type RaffleParticipationAccessResponse =
+  | RaffleParticipationStatusAccessResponse
+  | RaffleParticipationConsolidatedAccessResponse;
 
 export const raffleApi = {
   getAll: () => client.get<Raffle[]>("/raffles").then((res) => res.data),

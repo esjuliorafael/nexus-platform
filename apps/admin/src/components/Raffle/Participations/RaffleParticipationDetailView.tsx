@@ -27,7 +27,11 @@ interface RaffleParticipationDetailViewProps {
   canShareParticipationLinks: boolean;
 }
 
-type GeneratedParticipationLink = { url: string; expiresAt: string };
+type GeneratedParticipationLink = {
+  url: string;
+  expiresAt: string;
+  scope: "CONSOLIDATED" | "STATUS_ONLY";
+};
 
 const formatCurrency = (value: number) =>
   value.toLocaleString("es-MX", { style: "currency", currency: "MXN" });
@@ -162,6 +166,7 @@ export const RaffleParticipationDetailView: React.FC<RaffleParticipationDetailVi
 
   useEffect(() => {
     setDetail(participation);
+    setPrivateLink(null);
   }, [participation]);
 
   useEffect(() => {
@@ -208,6 +213,13 @@ export const RaffleParticipationDetailView: React.FC<RaffleParticipationDetailVi
   if (isLoading) return <NexusSpinner label="Cargando participación..." />;
 
   const isPaymentHold = detail.recordType === "PAYMENT_HOLD";
+  const isStatusOnlySource =
+    isPaymentHold ||
+    ["CANCELLED", "NOT_COMPLETED", "PAYMENT_REVIEW"].includes(
+      detail.status,
+    );
+  const isStatusOnlyLink =
+    isStatusOnlySource || privateLink?.scope === "STATUS_ONLY";
   const statusLabel = detail.status === "PAID"
     ? "Pagada"
     : detail.status === "CANCELLED"
@@ -518,16 +530,22 @@ export const RaffleParticipationDetailView: React.FC<RaffleParticipationDetailVi
           </div>
         </NexusSection>
 
-        {!isPaymentHold && detail.origin === "PARTICIPANT" && canShareParticipationLinks && (
+        {detail.origin === "PARTICIPANT" && canShareParticipationLinks && (
           <NexusSection
-            title="Enlace privado"
-            subtitle="Acceso a la participación"
+            title={isStatusOnlySource ? "Enlace de estado" : "Enlace consolidado"}
+            subtitle={
+              isStatusOnlySource
+                ? "Consulta del resultado de esta operación"
+                : "Participaciones vigentes del cliente en esta rifa"
+            }
             icon={Link2}
             iconVariant="brand"
           >
             <div className="flex flex-col" style={{ gap: "var(--space-md)" }}>
               <p className="text-secondary text-text-muted">
-                Genera un enlace nuevo para copiarlo o compartirlo por WhatsApp. Cada enlace vence a los 180 días; los anteriores siguen activos hasta vencer.
+                {isStatusOnlySource
+                  ? "Este enlace explica si la operación se canceló, sigue pendiente o está en revisión. No muestra números de boleto ni confirma una participación."
+                  : "El enlace reúne las participaciones pagadas y los apartados vigentes asociados al teléfono del participante en esta rifa. No incluye boletos cancelados ni intentos de pago sin concretar."}
               </p>
               {privateLink && (
                 <div className="flex min-w-0 flex-col" style={{ gap: "var(--space-xs)" }}>
@@ -553,21 +571,27 @@ export const RaffleParticipationDetailView: React.FC<RaffleParticipationDetailVi
                   isLoading={isGeneratingPrivateLink}
                   icon={Link2}
                 >
-                  {privateLink ? "Generar otro enlace" : "Generar enlace"}
+                  {privateLink
+                    ? "Generar otro enlace"
+                    : isStatusOnlySource
+                      ? "Generar enlace de estado"
+                      : "Generar enlace consolidado"}
                 </NexusSectionButton>
                 {privateLink && (
                   <NexusSectionButton onClick={handleCopyPrivateLink} icon={Copy} variant="secondary">
                     Copiar enlace
                   </NexusSectionButton>
                 )}
-                <NexusSectionButton
-                  onClick={() => setIsPrivateLinkSendConfirmOpen(true)}
-                  isLoading={isSendingPrivateLink}
-                  icon={Send}
-                  variant="secondary"
-                >
-                  Enviar por WhatsApp
-                </NexusSectionButton>
+                {!isStatusOnlyLink && canSendMessages && (
+                  <NexusSectionButton
+                    onClick={() => setIsPrivateLinkSendConfirmOpen(true)}
+                    isLoading={isSendingPrivateLink}
+                    icon={Send}
+                    variant="secondary"
+                  >
+                    Enviar enlace consolidado
+                  </NexusSectionButton>
+                )}
               </div>
             </div>
           </NexusSection>

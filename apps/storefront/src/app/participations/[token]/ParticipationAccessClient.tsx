@@ -97,35 +97,97 @@ export function ParticipationAccessClient({
     );
   }
 
-  const paid = data.participations.every(
+  if (data.accessType === "STATUS_ONLY") {
+    const isReview = data.status === "PAYMENT_REVIEW";
+    const isPending = data.status === "PAYMENT_PENDING";
+    const statusVariant = isReview || isPending ? "warning" : "muted";
+    const StatusIcon = isReview || isPending ? CreditCard : CircleAlert;
+
+    return (
+      <div className="mx-auto w-full max-w-3xl px-[var(--sf-inset-page)] pb-[var(--sf-space-2xl)] pt-[var(--sf-space-xl)] md:pt-[var(--sf-space-2xl)]">
+        <div className="flex flex-col" style={{ gap: "var(--sf-space-lg)" }}>
+          <header className="flex flex-col" style={{ gap: "var(--sf-space-xs)" }}>
+            <Button
+              asChild
+              context="section"
+              variant="outline"
+              icon={ArrowLeft}
+              className="self-start"
+            >
+              <Link href={`/raffles/${data.raffle.id}`}>Volver a la rifa</Link>
+            </Button>
+            <div className="flex items-center" style={{ gap: "var(--sf-space-sm)" }}>
+              <StorefrontIcon icon={Ticket} variant="brand" />
+              <p className="sf-text-eyebrow text-brand-600">Consulta privada</p>
+            </div>
+            <h1 className="sf-text-h1 text-stone-900">Estado de la operación</h1>
+            <p className="sf-text-secondary text-stone-500">{data.raffle.title}</p>
+            {data.participantName && (
+              <p className="sf-text-secondary text-stone-500">
+                Participante: <span className="font-semibold text-stone-700">{data.participantName}</span>
+              </p>
+            )}
+          </header>
+
+          <StorefrontAutonomousCard density="default">
+            <div className="flex items-start" style={{ gap: "var(--sf-space-sm)" }}>
+              <StorefrontIcon icon={StatusIcon} variant={statusVariant} />
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center" style={{ gap: "var(--sf-space-xs)" }}>
+                  <p className="sf-text-h3 text-stone-900">{data.statusTitle}</p>
+                  <Badge variant={statusVariant}>
+                    {isReview ? "En revisión" : isPending ? "Pendiente" : "No concretada"}
+                  </Badge>
+                </div>
+                <p className="sf-text-secondary mt-[var(--sf-space-xs)] text-stone-600">
+                  {data.statusMessage}
+                </p>
+              </div>
+            </div>
+          </StorefrontAutonomousCard>
+        </div>
+      </div>
+    );
+  }
+
+  const hasParticipations = data.participations.length > 0;
+  const allPaid = hasParticipations && data.participations.every(
     (item) => item.paymentStatus === "PAID",
   );
-  const cancelled = data.participations.every(
-    (item) => item.paymentStatus === "CANCELLED",
+  const allPending = hasParticipations && data.participations.every(
+    (item) => item.paymentStatus === "PENDING",
   );
-  const overallStatus = paid
+  const overallStatus = !hasParticipations
     ? {
-        title: "Participación confirmada",
-        description: "Tus boletos ya participan en la rifa.",
-        badge: "Pago confirmado",
+        title: "No hay participaciones vigentes",
+        description: "No encontramos boletos pagados ni apartados activos asociados a este enlace.",
+        badge: "Sin participaciones activas",
+        icon: CircleAlert,
+        variant: "muted" as const,
+      }
+    : allPaid
+      ? {
+        title: "Participaciones confirmadas",
+        description: "Tus boletos pagados ya participan en la rifa.",
+        badge: "Pagadas",
         icon: CheckCircle2,
         variant: "success" as const,
       }
-    : cancelled
-      ? {
-          title: "Participación cancelada",
-          description: "Esta participación ya no conserva sus boletos.",
-          badge: "Cancelada",
-          icon: CircleAlert,
-          variant: "muted" as const,
-        }
-      : {
-          title: "Participación pendiente",
-          description: "Confirma tu pago para conservar tu participación.",
-          badge: "Pago pendiente",
+      : allPending
+        ? {
+          title: "Apartados pendientes de pago",
+          description: "Confirma el pago antes de que venza el plazo para conservar estos boletos.",
+          badge: "Pendientes",
           icon: CreditCard,
           variant: "warning" as const,
-        };
+        }
+        : {
+            title: "Participaciones activas",
+            description: "Este resumen incluye boletos pagados y apartados pendientes.",
+            badge: "Pagadas y pendientes",
+            icon: Ticket,
+            variant: "brand" as const,
+          };
   const winnerPlaceLabel = (position: number) => {
     if (position === 1) return "Primer lugar";
     if (position === 2) return "Segundo lugar";
@@ -138,12 +200,9 @@ export function ParticipationAccessClient({
       .map((prize) => prize.winningTicketNumber)
       .filter((ticketNumber): ticketNumber is string => Boolean(ticketNumber)),
   );
-  const hasActiveParticipation = data.participations.some(
-    (participation) => participation.paymentStatus !== "CANCELLED",
-  );
   const showNonWinningNotice =
     resultPublished &&
-    hasActiveParticipation &&
+    hasParticipations &&
     data.winnerPrizes.length === 0;
   return (
     <div className="mx-auto w-full max-w-5xl px-[var(--sf-inset-page)] pb-[var(--sf-space-2xl)] pt-[var(--sf-space-xl)] md:pt-[var(--sf-space-2xl)]">
@@ -165,7 +224,7 @@ export function ParticipationAccessClient({
             <StorefrontIcon icon={Ticket} variant="brand" />
             <p className="sf-text-eyebrow text-brand-600">Consulta privada</p>
           </div>
-          <h1 className="sf-text-h1 text-stone-900">Mi participación</h1>
+          <h1 className="sf-text-h1 text-stone-900">Mis participaciones</h1>
           <p className="sf-text-secondary text-stone-500">
             {data.raffle.title}
           </p>
@@ -326,9 +385,7 @@ export function ParticipationAccessClient({
                   variant={
                     participation.paymentStatus === "PAID"
                       ? "success"
-                      : participation.paymentStatus === "CANCELLED"
-                        ? "muted"
-                        : "warning"
+                      : "warning"
                   }
                 >
                   {participation.status}
@@ -377,8 +434,7 @@ export function ParticipationAccessClient({
                             Parte {ticket.shareIndex} de {ticket.shareCount}
                           </Badge>
                         )}
-                        {resultPublished &&
-                          participation.paymentStatus !== "CANCELLED" && (
+                        {resultPublished && (
                             <Badge
                               variant={
                                 winningTicketNumbers.has(ticket.number)

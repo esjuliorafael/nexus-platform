@@ -1648,7 +1648,11 @@ export const apiRaffleParticipations = {
   },
   generatePrivateLink: async (
     id: string,
-  ): Promise<{ url: string; expiresAt: string }> => {
+  ): Promise<{
+    url: string;
+    expiresAt: string;
+    scope: "CONSOLIDATED" | "STATUS_ONLY";
+  }> => {
     const response = await api.post(
       `/ticket-sales/admin/participations/${encodeURIComponent(id)}/private-link`,
     );
@@ -1656,7 +1660,12 @@ export const apiRaffleParticipations = {
   },
   sendPrivateLink: async (
     id: string,
-  ): Promise<{ success: boolean; status: "queued"; expiresAt: string }> => {
+  ): Promise<{
+    success: boolean;
+    status: "queued";
+    expiresAt: string;
+    scope: "CONSOLIDATED" | "STATUS_ONLY";
+  }> => {
     const response = await api.post(
       `/ticket-sales/admin/participations/${encodeURIComponent(id)}/private-link/send`,
     );

@@ -1,5 +1,7 @@
+import { createHash } from "node:crypto";
 import {
   TicketSaleOrigin,
+  TicketStatus,
   type PrismaClient as RafflePrismaClient,
 } from "@prisma/client-raffle";
 import {
@@ -17,10 +19,53 @@ import {
   getManualParticipationLinkJobId,
 } from "./raffle-participation-private-link-delivery";
 
+const hash = (value: string) =>
+  createHash("sha256").update(value, "utf8").digest("hex");
+
+type PrivateLinkScope = "CONSOLIDATED" | "STATUS_ONLY";
+
 async function resolveParticipation(
   rafflePrisma: RafflePrismaClient,
   participationId: string,
 ) {
+  const holdMatch = /^hold-([0-9a-f-]{36})$/i.exec(participationId);
+  if (holdMatch) {
+    const hold = await rafflePrisma.rafflePaymentHold.findUnique({
+      where: { id: holdMatch[1] },
+    });
+    if (!hold || hold.promotedReservationId) {
+      throw Object.assign(new Error("No se encontró el intento de pago."), {
+        statusCode: 404,
+      });
+    }
+    const phone = normalizeCustomerPhone(hold.customerPhone);
+    if (!phone) {
+      throw Object.assign(
+        new Error("Actualiza el teléfono del participante antes de compartir el enlace."),
+        { statusCode: 400 },
+      );
+    }
+    const raffle = await rafflePrisma.raffle.findUnique({
+      where: { id: hold.raffleId },
+      select: { title: true },
+    });
+    if (!raffle) {
+      throw Object.assign(new Error("No se encontró la rifa."), {
+        statusCode: 404,
+      });
+    }
+    return {
+      sales: [],
+      activeSales: [],
+      phone,
+      customerName: hold.customerName || "participante",
+      raffleId: hold.raffleId,
+      raffleName: raffle.title,
+      scope: "STATUS_ONLY" as const,
+      accessParticipationId: `status-hold:${hold.id}`,
+    };
+  }
+
   const legacyMatch = /^sale-(\d+)$/.exec(participationId);
   const sales = await rafflePrisma.ticketSale.findMany({
     where: legacyMatch
@@ -59,7 +104,27 @@ async function resolveParticipation(
     });
   }
 
-  return { sales, phone, raffleName: raffle.title };
+  const activeSales = sales.filter(
+    (sale) =>
+      sale.paymentStatus === TicketStatus.PAID ||
+      sale.paymentStatus === TicketStatus.PENDING,
+  );
+  const scope: PrivateLinkScope = activeSales.length
+    ? "CONSOLIDATED"
+    : "STATUS_ONLY";
+  return {
+    sales,
+    activeSales,
+    phone,
+    customerName: sales[0].customerName || "participante",
+    raffleId: sales[0].raffleId,
+    raffleName: raffle.title,
+    scope,
+    accessParticipationId:
+      scope === "CONSOLIDATED"
+        ? `lookup-${hash(phone)}`
+        : `status-sale:${participationId}`,
+  };
 }
 
 async function recordPrivateLinkEvent(params: {
@@ -71,6 +136,7 @@ async function recordPrivateLinkEvent(params: {
   actor: AuditActor;
   expiresAt: Date;
   ticketNumbers: string[];
+  scope: PrivateLinkScope;
 }) {
   return params.rafflePrisma.raffleParticipationEvent.create({
     data: {
@@ -82,6 +148,7 @@ async function recordPrivateLinkEvent(params: {
       metadata: {
         expiresAt: params.expiresAt.toISOString(),
         ticketNumbers: params.ticketNumbers,
+        linkScope: params.scope,
       },
     },
   });
@@ -92,34 +159,42 @@ export async function generateParticipationPrivateLink(params: {
   participationId: string;
   actor: AuditActor;
 }) {
-  const { sales, phone } = await resolveParticipation(
+  const target = await resolveParticipation(
     params.rafflePrisma,
     params.participationId,
   );
   const access = await createRaffleParticipationAccess({
     rafflePrisma: params.rafflePrisma,
-    raffleId: sales[0].raffleId,
-    participationId: params.participationId,
-    phone,
+    raffleId: target.raffleId,
+    participationId: target.accessParticipationId,
+    phone: target.phone,
   });
 
   try {
     await recordPrivateLinkEvent({
       rafflePrisma: params.rafflePrisma,
       participationId: params.participationId,
-      raffleId: sales[0].raffleId,
+      raffleId: target.raffleId,
       eventType: "PRIVATE_LINK_GENERATED",
-      message: "Se generó un enlace privado para compartir manualmente.",
+      message:
+        target.scope === "CONSOLIDATED"
+          ? "Se generó un enlace consolidado a las participaciones vigentes."
+          : "Se generó un enlace de estado sin números de boleto.",
       actor: params.actor,
       expiresAt: access.expiresAt,
-      ticketNumbers: sales.map((sale) => sale.ticketNumber),
+      ticketNumbers: target.activeSales.map((sale) => sale.ticketNumber),
+      scope: target.scope,
     });
   } catch (error) {
     await revokeRaffleParticipationAccess(params.rafflePrisma, access.token);
     throw error;
   }
 
-  return { url: access.url, expiresAt: access.expiresAt.toISOString() };
+  return {
+    url: access.url,
+    expiresAt: access.expiresAt.toISOString(),
+    scope: target.scope,
+  };
 }
 
 export async function sendParticipationPrivateLink(params: {
@@ -127,15 +202,21 @@ export async function sendParticipationPrivateLink(params: {
   participationId: string;
   actor: AuditActor;
 }) {
-  const { sales, phone, raffleName } = await resolveParticipation(
+  const target = await resolveParticipation(
     params.rafflePrisma,
     params.participationId,
   );
+  if (target.scope === "STATUS_ONLY") {
+    throw Object.assign(
+      new Error("Las operaciones no concretadas solo permiten compartir un enlace de estado."),
+      { statusCode: 409 },
+    );
+  }
   const access = await createRaffleParticipationAccess({
     rafflePrisma: params.rafflePrisma,
-    raffleId: sales[0].raffleId,
-    participationId: params.participationId,
-    phone,
+    raffleId: target.raffleId,
+    participationId: target.accessParticipationId,
+    phone: target.phone,
   });
 
   let requestEvent: { id: number } | null = null;
@@ -143,22 +224,23 @@ export async function sendParticipationPrivateLink(params: {
     requestEvent = await recordPrivateLinkEvent({
       rafflePrisma: params.rafflePrisma,
       participationId: params.participationId,
-      raffleId: sales[0].raffleId,
+      raffleId: target.raffleId,
       eventType: "PRIVATE_LINK_SEND_REQUESTED",
-      message: "Se solicitó el envío del enlace privado por WhatsApp.",
+      message: "Se solicitó el envío del enlace consolidado por WhatsApp.",
       actor: params.actor,
       expiresAt: access.expiresAt,
-      ticketNumbers: sales.map((sale) => sale.ticketNumber),
+      ticketNumbers: target.activeSales.map((sale) => sale.ticketNumber),
+      scope: target.scope,
     });
     const jobData = {
       kind: "raffle-participation-link-manual" as const,
       requestEventId: requestEvent.id,
-      ticketSaleId: sales[0].id,
-      recipientPhone: phone,
+      ticketSaleId: target.activeSales[0].id,
+      recipientPhone: target.phone,
       participationUrl: access.url,
       accessToken: access.token,
-      customerName: sales[0].customerName || "participante",
-      raffleName,
+      customerName: target.customerName,
+      raffleName: target.raffleName,
     };
     await whatsappQueue.add("raffle-participation-link-manual", jobData, {
       jobId: getManualParticipationLinkJobId(requestEvent.id),
@@ -170,12 +252,12 @@ export async function sendParticipationPrivateLink(params: {
         jobData: {
           kind: "raffle-participation-link-manual",
           requestEventId: requestEvent.id,
-          ticketSaleId: sales[0].id,
-          recipientPhone: phone,
+          ticketSaleId: target.activeSales[0].id,
+          recipientPhone: target.phone,
           participationUrl: access.url,
           accessToken: access.token,
-          customerName: sales[0].customerName || "participante",
-          raffleName,
+          customerName: target.customerName,
+          raffleName: target.raffleName,
         },
         outcome: "FAILED",
       }).catch((finalizeError) => {
@@ -205,5 +287,6 @@ export async function sendParticipationPrivateLink(params: {
     success: true,
     status: "queued" as const,
     expiresAt: access.expiresAt.toISOString(),
+    scope: target.scope,
   };
 }

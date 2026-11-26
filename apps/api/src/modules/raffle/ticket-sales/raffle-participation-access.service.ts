@@ -62,9 +62,16 @@ export async function revokeRaffleParticipationAccess(
 
 const paymentStatusLabel = (status: TicketStatus) => {
   if (status === TicketStatus.PAID) return "Pago confirmado";
-  if (status === TicketStatus.CANCELLED) return "Participaci\u00f3n cancelada";
   return "Apartado pendiente de pago";
 };
+
+const isVisibleParticipantSale = (sale: {
+  origin: string;
+  paymentStatus: TicketStatus;
+}) =>
+  sale.origin === "PARTICIPANT" &&
+  (sale.paymentStatus === TicketStatus.PAID ||
+    sale.paymentStatus === TicketStatus.PENDING);
 
 const participantDisplayName = (value: string | null | undefined) => {
   const parts = String(value || "")
@@ -208,27 +215,116 @@ export async function getRaffleParticipationAccess(
   // The database stores only a hash. Resolve sales with a separate candidate query
   // after checking each candidate hash, so the token never exposes the phone itself.
   if (!raffle) return null;
-  const legacySaleMatch = /^sale-(\d+)$/.exec(access.participationId);
-  const legacyToken = access.participationId.startsWith("legacy-");
-  const lookupToken = access.participationId.startsWith("lookup-");
-  const sales = await rafflePrisma.ticketSale.findMany({
-    where: {
-      raffleId: raffle.id,
-      ...(legacyToken || lookupToken
-        ? {}
-        : legacySaleMatch
-          ? { id: Number(legacySaleMatch[1]) }
-          : { reservationId: access.participationId }),
-    },
-    orderBy: [{ reservationId: "asc" }, { ticketNumber: "asc" }],
-  });
-  const ownedSales = sales.filter((sale) => {
+  const hasMatchingPhone = (sale: { customerPhone: string | null }) => {
     const normalized = normalizeCustomerPhone(sale.customerPhone);
     return normalized ? hash(normalized) === access.phoneHash : false;
+  };
+  const statusSaleMatch = /^status-sale:(.+)$/.exec(access.participationId);
+  const statusHoldMatch = /^status-hold:([0-9a-f-]{36})$/i.exec(
+    access.participationId,
+  );
+
+  const statusOnlyResponse = (params: {
+    status: "NOT_COMPLETED" | "PAYMENT_PENDING" | "PAYMENT_REVIEW";
+    participantName: string | null | undefined;
+    message: string;
+  }) => ({
+    accessType: "STATUS_ONLY" as const,
+    status: params.status,
+    statusTitle:
+      params.status === "PAYMENT_REVIEW"
+        ? "Pago en revisión"
+        : params.status === "PAYMENT_PENDING"
+          ? "Pago pendiente"
+          : "Operación no concretada",
+    statusMessage: params.message,
+    participantName: participantDisplayName(params.participantName),
+    raffle: {
+      id: raffle.id,
+      title: raffle.title,
+      image: raffle.imagePoster || raffle.image,
+      drawDate: raffle.drawDate,
+    },
+    expiresAt: access.expiresAt,
   });
+
+  if (statusHoldMatch) {
+    const hold = await rafflePrisma.rafflePaymentHold.findUnique({
+      where: { id: statusHoldMatch[1] },
+      include: {
+        paymentAttempts: { orderBy: { createdAt: "desc" }, take: 1 },
+      },
+    });
+    if (
+      !hold ||
+      hold.raffleId !== raffle.id ||
+      !hasMatchingPhone({ customerPhone: hold.customerPhone })
+    ) {
+      return null;
+    }
+    if (!hold.promotedReservationId) {
+      const holdStatus = String(hold.status || "").toUpperCase();
+      const mpStatus = String(hold.mpPaymentStatus || "").toLowerCase();
+      const attemptStatus = String(
+        hold.paymentAttempts?.[0]?.status || "",
+      ).toUpperCase();
+      const isUnderReview =
+        holdStatus === "PROCESSING" ||
+        ["pending", "in_process", "authorized", "processing"].includes(
+          mpStatus,
+        ) ||
+        ["PROCESSING", "UNKNOWN"].includes(attemptStatus);
+      const isTemporarilyHeld =
+        holdStatus === "ACTIVE" && new Date(hold.expiresAt) > new Date();
+
+      return statusOnlyResponse({
+        status: isUnderReview
+          ? "PAYMENT_REVIEW"
+          : isTemporarilyHeld
+            ? "PAYMENT_PENDING"
+            : "NOT_COMPLETED",
+        participantName: hold.customerName,
+        message: isUnderReview
+          ? "El proveedor todavía está revisando el pago. Esta operación no está confirmada; no realices otro pago hasta conocer el resultado."
+          : isTemporarilyHeld
+            ? "El pago todavía no se confirma. La selección está retenida temporalmente, pero aún no es una participación confirmada."
+            : "El pago no se completó y esta operación ya no conserva boletos.",
+      });
+    }
+  }
+
+  if (statusSaleMatch) {
+    const legacySaleMatch = /^sale-(\d+)$/.exec(statusSaleMatch[1]);
+    const sourceSales = await rafflePrisma.ticketSale.findMany({
+      where: {
+        raffleId: raffle.id,
+        ...(legacySaleMatch
+          ? { id: Number(legacySaleMatch[1]) }
+          : { reservationId: statusSaleMatch[1] }),
+      },
+      orderBy: [{ reservationId: "asc" }, { ticketNumber: "asc" }],
+    });
+    const ownedSourceSales = sourceSales.filter(hasMatchingPhone);
+    if (!ownedSourceSales.length) return null;
+    if (!ownedSourceSales.some(isVisibleParticipantSale)) {
+      return statusOnlyResponse({
+        status: "NOT_COMPLETED",
+        participantName: ownedSourceSales[0]?.customerName,
+        message:
+          "Esta operación fue cancelada y sus boletos se liberaron. No forma parte de tus participaciones vigentes.",
+      });
+    }
+  }
+
+  const sales = await rafflePrisma.ticketSale.findMany({
+    where: { raffleId: raffle.id, origin: "PARTICIPANT" },
+    orderBy: [{ reservationId: "asc" }, { ticketNumber: "asc" }],
+  });
+  const ownedSales = sales.filter(hasMatchingPhone);
   if (!ownedSales.length) return null;
-  const winnerPrizes = getRaffleWinnerPrizes(raffle.prizes, ownedSales);
-  const bankInfo = ownedSales.some(
+  const activeSales = ownedSales.filter(isVisibleParticipantSale);
+  const winnerPrizes = getRaffleWinnerPrizes(raffle.prizes, activeSales);
+  const bankInfo = activeSales.some(
     (sale) =>
       sale.paymentStatus === TicketStatus.PENDING &&
       sale.paymentMethod === "TRANSFER",
@@ -244,15 +340,18 @@ export async function getRaffleParticipationAccess(
         : [],
     ]),
   );
-  const groups = new Map<string, typeof ownedSales>();
-  ownedSales.forEach((sale) => {
+  const groups = new Map<string, typeof activeSales>();
+  activeSales.forEach((sale) => {
     const key = sale.reservationId || `sale-${sale.id}`;
     groups.set(key, [...(groups.get(key) || []), sale]);
   });
 
   return {
+    accessType: "CONSOLIDATED" as const,
     bankInfo,
-    participantName: participantDisplayName(ownedSales[0]?.customerName),
+    participantName: participantDisplayName(
+      activeSales[0]?.customerName || ownedSales[0]?.customerName,
+    ),
     raffle: {
       id: raffle.id,
       title: raffle.title,

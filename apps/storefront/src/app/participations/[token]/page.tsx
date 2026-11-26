@@ -3,7 +3,7 @@ import type { RaffleParticipationAccessResponse } from "../../../api/raffles";
 import { ParticipationAccessClient } from "./ParticipationAccessClient";
 
 export const metadata: Metadata = {
-  title: "Mi participación",
+  title: "Mis participaciones",
   robots: { index: false, follow: false },
 };
 
