@@ -8,7 +8,10 @@ import {
   auditActorData,
   type AuditActor,
 } from "../../../utils/admin-authorization";
-import { normalizeCustomerPhone } from "../../../utils/customer-phone";
+import {
+  customerPhoneCandidates,
+  normalizeCustomerPhone,
+} from "../../../utils/customer-phone";
 import { whatsappQueue } from "../../../queues/whatsapp.queue";
 import {
   createRaffleParticipationAccess,
@@ -22,11 +25,33 @@ import {
 const hash = (value: string) =>
   createHash("sha256").update(value, "utf8").digest("hex");
 
-type PrivateLinkScope = "CONSOLIDATED" | "STATUS_ONLY";
+type PrivateLinkScope = "PARTICIPATION" | "CONSOLIDATED" | "STATUS_ONLY";
+type RequestedPrivateLinkScope = "PARTICIPATION" | "CONSOLIDATED";
+
+async function findActiveParticipantSales(
+  rafflePrisma: RafflePrismaClient,
+  raffleId: number,
+  phone: string,
+) {
+  const candidates = customerPhoneCandidates(phone);
+  const sales = await rafflePrisma.ticketSale.findMany({
+    where: {
+      raffleId,
+      origin: TicketSaleOrigin.PARTICIPANT,
+      paymentStatus: { in: [TicketStatus.PAID, TicketStatus.PENDING] },
+      customerPhone: { in: candidates },
+    },
+    orderBy: [{ reservationId: "asc" }, { ticketNumber: "asc" }],
+  });
+  return sales.filter(
+    (sale) => normalizeCustomerPhone(sale.customerPhone) === phone,
+  );
+}
 
 async function resolveParticipation(
   rafflePrisma: RafflePrismaClient,
   participationId: string,
+  requestedScope?: RequestedPrivateLinkScope,
 ) {
   const holdMatch = /^hold-([0-9a-f-]{36})$/i.exec(participationId);
   if (holdMatch) {
@@ -54,15 +79,30 @@ async function resolveParticipation(
         statusCode: 404,
       });
     }
+    const activeSales = requestedScope === "CONSOLIDATED"
+      ? await findActiveParticipantSales(rafflePrisma, hold.raffleId, phone)
+      : [];
+    if (requestedScope === "CONSOLIDATED" && !activeSales.length) {
+      throw Object.assign(
+        new Error("No hay participaciones vigentes para consolidar."),
+        { statusCode: 409 },
+      );
+    }
+    const scope = requestedScope === "CONSOLIDATED"
+      ? "CONSOLIDATED" as const
+      : "STATUS_ONLY" as const;
     return {
       sales: [],
-      activeSales: [],
+      activeSales,
       phone,
-      customerName: hold.customerName || "participante",
+      customerName: activeSales[0]?.customerName || hold.customerName || "participante",
       raffleId: hold.raffleId,
       raffleName: raffle.title,
-      scope: "STATUS_ONLY" as const,
-      accessParticipationId: `status-hold:${hold.id}`,
+      scope,
+      accessParticipationId:
+        scope === "CONSOLIDATED"
+          ? `lookup-${hash(phone)}`
+          : `status-hold:${hold.id}`,
     };
   }
 
@@ -104,14 +144,27 @@ async function resolveParticipation(
     });
   }
 
-  const activeSales = sales.filter(
+  const participationSales = sales.filter(
     (sale) =>
       sale.paymentStatus === TicketStatus.PAID ||
       sale.paymentStatus === TicketStatus.PENDING,
   );
-  const scope: PrivateLinkScope = activeSales.length
+  const activeSales = requestedScope === "CONSOLIDATED"
+    ? await findActiveParticipantSales(rafflePrisma, sales[0].raffleId, phone)
+    : participationSales;
+  if (requestedScope === "CONSOLIDATED" && !activeSales.length) {
+    throw Object.assign(
+      new Error("No hay participaciones vigentes para consolidar."),
+      { statusCode: 409 },
+    );
+  }
+  const scope: PrivateLinkScope = requestedScope === "CONSOLIDATED"
     ? "CONSOLIDATED"
-    : "STATUS_ONLY";
+    : requestedScope === "PARTICIPATION" && participationSales.length
+      ? "PARTICIPATION"
+      : requestedScope === "PARTICIPATION" || !participationSales.length
+        ? "STATUS_ONLY"
+        : "CONSOLIDATED";
   return {
     sales,
     activeSales,
@@ -123,7 +176,9 @@ async function resolveParticipation(
     accessParticipationId:
       scope === "CONSOLIDATED"
         ? `lookup-${hash(phone)}`
-        : `status-sale:${participationId}`,
+        : scope === "PARTICIPATION"
+          ? `participation:${participationId}`
+          : `status-sale:${participationId}`,
   };
 }
 
@@ -157,11 +212,13 @@ async function recordPrivateLinkEvent(params: {
 export async function generateParticipationPrivateLink(params: {
   rafflePrisma: RafflePrismaClient;
   participationId: string;
+  scope?: RequestedPrivateLinkScope;
   actor: AuditActor;
 }) {
   const target = await resolveParticipation(
     params.rafflePrisma,
     params.participationId,
+    params.scope,
   );
   const access = await createRaffleParticipationAccess({
     rafflePrisma: params.rafflePrisma,
@@ -179,7 +236,9 @@ export async function generateParticipationPrivateLink(params: {
       message:
         target.scope === "CONSOLIDATED"
           ? "Se generó un enlace consolidado a las participaciones vigentes."
-          : "Se generó un enlace de estado sin números de boleto.",
+          : target.scope === "PARTICIPATION"
+            ? "Se generó un enlace privado para esta participación."
+            : "Se generó un enlace de estado sin números de boleto.",
       actor: params.actor,
       expiresAt: access.expiresAt,
       ticketNumbers: target.activeSales.map((sale) => sale.ticketNumber),
@@ -200,15 +259,23 @@ export async function generateParticipationPrivateLink(params: {
 export async function sendParticipationPrivateLink(params: {
   rafflePrisma: RafflePrismaClient;
   participationId: string;
+  scope?: RequestedPrivateLinkScope;
   actor: AuditActor;
 }) {
   const target = await resolveParticipation(
     params.rafflePrisma,
     params.participationId,
+    params.scope,
   );
   if (target.scope === "STATUS_ONLY") {
     throw Object.assign(
       new Error("Las operaciones no concretadas solo permiten compartir un enlace de estado."),
+      { statusCode: 409 },
+    );
+  }
+  if (!target.activeSales.length) {
+    throw Object.assign(
+      new Error("No hay boletos vigentes para enviar en este enlace."),
       { statusCode: 409 },
     );
   }
@@ -226,7 +293,10 @@ export async function sendParticipationPrivateLink(params: {
       participationId: params.participationId,
       raffleId: target.raffleId,
       eventType: "PRIVATE_LINK_SEND_REQUESTED",
-      message: "Se solicitó el envío del enlace consolidado por WhatsApp.",
+      message:
+        target.scope === "CONSOLIDATED"
+          ? "Se solicitó el envío del enlace consolidado por WhatsApp."
+          : "Se solicitó el envío del enlace privado de esta participación por WhatsApp.",
       actor: params.actor,
       expiresAt: access.expiresAt,
       ticketNumbers: target.activeSales.map((sale) => sale.ticketNumber),

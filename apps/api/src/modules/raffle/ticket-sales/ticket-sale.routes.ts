@@ -424,9 +424,24 @@ export async function ticketSaleRoutes(server: FastifyInstance) {
       const actor = await requireAdminActor(server, request, reply);
       if (!actor) return;
       const { participationId } = request.params as { participationId: string };
+      let body: { scope?: "PARTICIPATION" | "CONSOLIDATED" };
+      try {
+        body = z.object({
+          scope: z.enum(["PARTICIPATION", "CONSOLIDATED"]).optional(),
+        }).parse(request.body ?? {});
+      } catch (error: any) {
+        if (error?.issues) {
+          return reply.status(400).send({
+            message: "Validation error",
+            errors: error.issues,
+          });
+        }
+        throw error;
+      }
       return await generateParticipationPrivateLink({
         rafflePrisma,
         participationId,
+        scope: body.scope,
         actor,
       });
     } catch (error: any) {
@@ -442,9 +457,24 @@ export async function ticketSaleRoutes(server: FastifyInstance) {
       const actor = await requireAdminActor(server, request, reply);
       if (!actor) return;
       const { participationId } = request.params as { participationId: string };
+      let body: { scope?: "PARTICIPATION" | "CONSOLIDATED" };
+      try {
+        body = z.object({
+          scope: z.enum(["PARTICIPATION", "CONSOLIDATED"]).optional(),
+        }).parse(request.body ?? {});
+      } catch (error: any) {
+        if (error?.issues) {
+          return reply.status(400).send({
+            message: "Validation error",
+            errors: error.issues,
+          });
+        }
+        throw error;
+      }
       const result = await sendParticipationPrivateLink({
         rafflePrisma,
         participationId,
+        scope: body.scope,
         actor,
       });
       return reply.status(202).send(result);

@@ -1648,26 +1648,30 @@ export const apiRaffleParticipations = {
   },
   generatePrivateLink: async (
     id: string,
+    scope?: "PARTICIPATION" | "CONSOLIDATED",
   ): Promise<{
     url: string;
     expiresAt: string;
-    scope: "CONSOLIDATED" | "STATUS_ONLY";
+    scope: "PARTICIPATION" | "CONSOLIDATED" | "STATUS_ONLY";
   }> => {
     const response = await api.post(
       `/ticket-sales/admin/participations/${encodeURIComponent(id)}/private-link`,
+      scope ? { scope } : {},
     );
     return response.data;
   },
   sendPrivateLink: async (
     id: string,
+    scope?: "PARTICIPATION" | "CONSOLIDATED",
   ): Promise<{
     success: boolean;
     status: "queued";
     expiresAt: string;
-    scope: "CONSOLIDATED" | "STATUS_ONLY";
+    scope: "PARTICIPATION" | "CONSOLIDATED" | "STATUS_ONLY";
   }> => {
     const response = await api.post(
       `/ticket-sales/admin/participations/${encodeURIComponent(id)}/private-link/send`,
+      scope ? { scope } : {},
     );
     return response.data;
   },

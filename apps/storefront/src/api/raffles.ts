@@ -50,7 +50,7 @@ interface RaffleParticipationAccessRaffle {
 
 export interface RaffleParticipationStatusAccessResponse {
   accessType: "STATUS_ONLY";
-  status: "NOT_COMPLETED" | "PAYMENT_PENDING" | "PAYMENT_REVIEW";
+  status: "CANCELLED" | "NOT_COMPLETED" | "PAYMENT_PENDING" | "PAYMENT_REVIEW";
   statusTitle: string;
   statusMessage: string;
   participantName: string;
@@ -59,7 +59,7 @@ export interface RaffleParticipationStatusAccessResponse {
 }
 
 export interface RaffleParticipationConsolidatedAccessResponse {
-  accessType: "CONSOLIDATED";
+  accessType: "CONSOLIDATED" | "PARTICIPATION";
   bankInfo: {
     source: "SPECIALIZED" | "MAIN";
     label: string;

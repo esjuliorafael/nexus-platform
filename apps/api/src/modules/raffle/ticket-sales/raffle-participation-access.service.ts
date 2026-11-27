@@ -223,16 +223,21 @@ export async function getRaffleParticipationAccess(
   const statusHoldMatch = /^status-hold:([0-9a-f-]{36})$/i.exec(
     access.participationId,
   );
+  const individualParticipationMatch = /^participation:(.+)$/.exec(
+    access.participationId,
+  );
 
   const statusOnlyResponse = (params: {
-    status: "NOT_COMPLETED" | "PAYMENT_PENDING" | "PAYMENT_REVIEW";
+    status: "CANCELLED" | "NOT_COMPLETED" | "PAYMENT_PENDING" | "PAYMENT_REVIEW";
     participantName: string | null | undefined;
     message: string;
   }) => ({
     accessType: "STATUS_ONLY" as const,
     status: params.status,
     statusTitle:
-      params.status === "PAYMENT_REVIEW"
+      params.status === "CANCELLED"
+        ? "Participación cancelada"
+        : params.status === "PAYMENT_REVIEW"
         ? "Pago en revisión"
         : params.status === "PAYMENT_PENDING"
           ? "Pago pendiente"
@@ -307,11 +312,16 @@ export async function getRaffleParticipationAccess(
     const ownedSourceSales = sourceSales.filter(hasMatchingPhone);
     if (!ownedSourceSales.length) return null;
     if (!ownedSourceSales.some(isVisibleParticipantSale)) {
+      const wasCancelled = ownedSourceSales.some(
+        (sale) => sale.paymentStatus === TicketStatus.CANCELLED,
+      );
       return statusOnlyResponse({
-        status: "NOT_COMPLETED",
+        status: wasCancelled ? "CANCELLED" : "NOT_COMPLETED",
         participantName: ownedSourceSales[0]?.customerName,
         message:
-          "Esta operación fue cancelada y sus boletos se liberaron. No forma parte de tus participaciones vigentes.",
+          wasCancelled
+            ? "Esta participación fue cancelada y sus boletos se liberaron. No forma parte de tus participaciones vigentes."
+            : "Esta operación no se concretó y ya no conserva boletos.",
       });
     }
   }
@@ -323,8 +333,33 @@ export async function getRaffleParticipationAccess(
   const ownedSales = sales.filter(hasMatchingPhone);
   if (!ownedSales.length) return null;
   const activeSales = ownedSales.filter(isVisibleParticipantSale);
-  const winnerPrizes = getRaffleWinnerPrizes(raffle.prizes, activeSales);
-  const bankInfo = activeSales.some(
+  let scopedActiveSales = activeSales;
+  if (individualParticipationMatch) {
+    const reference = individualParticipationMatch[1];
+    const legacySaleMatch = /^sale-(\d+)$/.exec(reference);
+    const sourceSales = ownedSales.filter((sale) =>
+      legacySaleMatch
+        ? Number((sale as { id?: number }).id) === Number(legacySaleMatch[1])
+        : sale.reservationId === reference,
+    );
+    if (!sourceSales.length) return null;
+    scopedActiveSales = sourceSales.filter(isVisibleParticipantSale);
+    if (!scopedActiveSales.length) {
+      const wasCancelled = sourceSales.some(
+        (sale) => sale.paymentStatus === TicketStatus.CANCELLED,
+      );
+      return statusOnlyResponse({
+        status: wasCancelled ? "CANCELLED" : "NOT_COMPLETED",
+        participantName: sourceSales[0]?.customerName,
+        message:
+          wasCancelled
+            ? "Esta participación fue cancelada y sus boletos se liberaron. No forma parte de tus participaciones vigentes."
+            : "Esta participación ya no conserva boletos vigentes. No se mostrarán números de operaciones no concretadas.",
+      });
+    }
+  }
+  const winnerPrizes = getRaffleWinnerPrizes(raffle.prizes, scopedActiveSales);
+  const bankInfo = scopedActiveSales.some(
     (sale) =>
       sale.paymentStatus === TicketStatus.PENDING &&
       sale.paymentMethod === "TRANSFER",
@@ -340,17 +375,19 @@ export async function getRaffleParticipationAccess(
         : [],
     ]),
   );
-  const groups = new Map<string, typeof activeSales>();
-  activeSales.forEach((sale) => {
+  const groups = new Map<string, typeof scopedActiveSales>();
+  scopedActiveSales.forEach((sale) => {
     const key = sale.reservationId || `sale-${sale.id}`;
     groups.set(key, [...(groups.get(key) || []), sale]);
   });
 
   return {
-    accessType: "CONSOLIDATED" as const,
+    accessType: individualParticipationMatch
+      ? "PARTICIPATION" as const
+      : "CONSOLIDATED" as const,
     bankInfo,
     participantName: participantDisplayName(
-      activeSales[0]?.customerName || ownedSales[0]?.customerName,
+      scopedActiveSales[0]?.customerName || ownedSales[0]?.customerName,
     ),
     raffle: {
       id: raffle.id,

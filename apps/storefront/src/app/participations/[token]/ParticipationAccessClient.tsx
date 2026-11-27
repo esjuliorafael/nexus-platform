@@ -100,6 +100,7 @@ export function ParticipationAccessClient({
   if (data.accessType === "STATUS_ONLY") {
     const isReview = data.status === "PAYMENT_REVIEW";
     const isPending = data.status === "PAYMENT_PENDING";
+    const isCancelled = data.status === "CANCELLED";
     const statusVariant = isReview || isPending ? "warning" : "muted";
     const StatusIcon = isReview || isPending ? CreditCard : CircleAlert;
 
@@ -136,7 +137,13 @@ export function ParticipationAccessClient({
                 <div className="flex flex-wrap items-center" style={{ gap: "var(--sf-space-xs)" }}>
                   <p className="sf-text-h3 text-stone-900">{data.statusTitle}</p>
                   <Badge variant={statusVariant}>
-                    {isReview ? "En revisión" : isPending ? "Pendiente" : "No concretada"}
+                    {isCancelled
+                      ? "Cancelada"
+                      : isReview
+                        ? "En revisión"
+                        : isPending
+                          ? "Pendiente"
+                          : "No concretada"}
                   </Badge>
                 </div>
                 <p className="sf-text-secondary mt-[var(--sf-space-xs)] text-stone-600">
@@ -151,6 +158,7 @@ export function ParticipationAccessClient({
   }
 
   const hasParticipations = data.participations.length > 0;
+  const isSingleParticipation = data.accessType === "PARTICIPATION";
   const allPaid = hasParticipations && data.participations.every(
     (item) => item.paymentStatus === "PAID",
   );
@@ -159,15 +167,21 @@ export function ParticipationAccessClient({
   );
   const overallStatus = !hasParticipations
     ? {
-        title: "No hay participaciones vigentes",
-        description: "No encontramos boletos pagados ni apartados activos asociados a este enlace.",
+        title: isSingleParticipation
+          ? "No hay boletos vigentes en esta participación"
+          : "No hay participaciones vigentes",
+        description: isSingleParticipation
+          ? "Esta participación ya no conserva boletos activos."
+          : "No encontramos boletos pagados ni apartados activos asociados a este enlace.",
         badge: "Sin participaciones activas",
         icon: CircleAlert,
         variant: "muted" as const,
       }
     : allPaid
       ? {
-        title: "Participaciones confirmadas",
+        title: isSingleParticipation
+          ? "Participación confirmada"
+          : "Participaciones confirmadas",
         description: "Tus boletos pagados ya participan en la rifa.",
         badge: "Pagadas",
         icon: CheckCircle2,
@@ -175,14 +189,18 @@ export function ParticipationAccessClient({
       }
       : allPending
         ? {
-          title: "Apartados pendientes de pago",
+          title: isSingleParticipation
+            ? "Apartado pendiente de pago"
+            : "Apartados pendientes de pago",
           description: "Confirma el pago antes de que venza el plazo para conservar estos boletos.",
           badge: "Pendientes",
           icon: CreditCard,
           variant: "warning" as const,
         }
         : {
-            title: "Participaciones activas",
+            title: isSingleParticipation
+              ? "Participación activa"
+              : "Participaciones activas",
             description: "Este resumen incluye boletos pagados y apartados pendientes.",
             badge: "Pagadas y pendientes",
             icon: Ticket,
@@ -224,7 +242,9 @@ export function ParticipationAccessClient({
             <StorefrontIcon icon={Ticket} variant="brand" />
             <p className="sf-text-eyebrow text-brand-600">Consulta privada</p>
           </div>
-          <h1 className="sf-text-h1 text-stone-900">Mis participaciones</h1>
+          <h1 className="sf-text-h1 text-stone-900">
+            {isSingleParticipation ? "Mi participación" : "Mis participaciones"}
+          </h1>
           <p className="sf-text-secondary text-stone-500">
             {data.raffle.title}
           </p>

@@ -133,6 +133,42 @@ test("consolidated links include separate paid and pending reservations only", a
   );
 });
 
+test("individual private links include only the selected participation", async () => {
+  const prisma = makeAccessPrisma({
+    participationId: "participation:reservation-1",
+    sales: [
+      sale(),
+      sale({ reservationId: "reservation-2", ticketNumber: "121" }),
+    ],
+  });
+
+  const access = await getRaffleParticipationAccess(prisma, "token");
+  assert.equal(access?.accessType, "PARTICIPATION");
+  assert.deepEqual(
+    access?.participations.map((item: any) => [
+      item.reference,
+      item.tickets.map((ticket: any) => ticket.number),
+    ]),
+    [["reservation-1", ["124"]]],
+  );
+});
+
+test("an individual link for a cancelled participation never falls back to other active tickets", async () => {
+  const prisma = makeAccessPrisma({
+    participationId: "participation:reservation-cancelled",
+    sales: [
+      sale({ reservationId: "reservation-cancelled", ticketNumber: "055", paymentStatus: "CANCELLED" }),
+      sale({ reservationId: "reservation-active", ticketNumber: "124" }),
+    ],
+  });
+
+  const access = await getRaffleParticipationAccess(prisma, "token");
+  assert.equal(access?.accessType, "STATUS_ONLY");
+  assert.equal(access?.status, "CANCELLED");
+  assert.equal(JSON.stringify(access).includes("055"), false);
+  assert.equal(JSON.stringify(access).includes("124"), false);
+});
+
 test("consolidated link shows an empty active state when only cancelled sales remain", async () => {
   const prisma = makeAccessPrisma({
     participationId: `lookup-${phoneHash}`,
@@ -153,7 +189,8 @@ test("status-only links explain cancelled sales without returning ticket numbers
 
   const access = await getRaffleParticipationAccess(prisma, "token");
   assert.equal(access?.accessType, "STATUS_ONLY");
-  assert.equal(access?.status, "NOT_COMPLETED");
+  assert.equal(access?.status, "CANCELLED");
+  assert.equal(access?.statusTitle, "Participación cancelada");
   assert.equal(JSON.stringify(access).includes("055"), false);
   assert.equal("participations" in (access || {}), false);
 });

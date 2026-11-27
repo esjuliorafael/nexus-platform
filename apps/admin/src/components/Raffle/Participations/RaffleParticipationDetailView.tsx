@@ -27,10 +27,12 @@ interface RaffleParticipationDetailViewProps {
   canShareParticipationLinks: boolean;
 }
 
+type PrivateLinkRequestScope = "PARTICIPATION" | "CONSOLIDATED";
+
 type GeneratedParticipationLink = {
   url: string;
   expiresAt: string;
-  scope: "CONSOLIDATED" | "STATUS_ONLY";
+  scope: "PARTICIPATION" | "CONSOLIDATED" | "STATUS_ONLY";
 };
 
 const formatCurrency = (value: number) =>
@@ -141,9 +143,9 @@ export const RaffleParticipationDetailView: React.FC<RaffleParticipationDetailVi
   const [isFinancialDispositionModalOpen, setIsFinancialDispositionModalOpen] = useState(false);
   const [isSavingFinancialDisposition, setIsSavingFinancialDisposition] = useState(false);
   const [isResendingWhatsApp, setIsResendingWhatsApp] = useState(false);
-  const [privateLink, setPrivateLink] = useState<GeneratedParticipationLink | null>(null);
-  const [isGeneratingPrivateLink, setIsGeneratingPrivateLink] = useState(false);
-  const [isPrivateLinkSendConfirmOpen, setIsPrivateLinkSendConfirmOpen] = useState(false);
+  const [privateLinks, setPrivateLinks] = useState<Partial<Record<PrivateLinkRequestScope, GeneratedParticipationLink>>>({});
+  const [generatingPrivateLinkScope, setGeneratingPrivateLinkScope] = useState<PrivateLinkRequestScope | null>(null);
+  const [privateLinkSendScope, setPrivateLinkSendScope] = useState<PrivateLinkRequestScope | null>(null);
   const [isSendingPrivateLink, setIsSendingPrivateLink] = useState(false);
   const [selectedWhatsappLog, setSelectedWhatsappLog] = useState<WhatsAppMessageLog | null>(null);
   const [participantForm, setParticipantForm] = useState({
@@ -169,7 +171,8 @@ export const RaffleParticipationDetailView: React.FC<RaffleParticipationDetailVi
   }, [participation]);
 
   useEffect(() => {
-    setPrivateLink(null);
+    setPrivateLinks({});
+    setPrivateLinkSendScope(null);
   }, [participation.id]);
 
   useEffect(() => {
@@ -214,11 +217,14 @@ export const RaffleParticipationDetailView: React.FC<RaffleParticipationDetailVi
   const isPaymentHold = detail.recordType === "PAYMENT_HOLD";
   const isStatusOnlySource =
     isPaymentHold ||
-    ["CANCELLED", "NOT_COMPLETED", "PAYMENT_REVIEW"].includes(
+    ["CANCELLED", "NOT_COMPLETED"].includes(
       detail.status,
-    );
-  const isStatusOnlyLink =
-    isStatusOnlySource || privateLink?.scope === "STATUS_ONLY";
+    ) ||
+    (detail.status === "PAYMENT_REVIEW" && detail.ticketCount === 0);
+  const statusOnlyLinkDescription =
+    isPaymentHold || detail.status === "PAYMENT_REVIEW"
+      ? "Muestra el estado del intento de pago; no confirma una participación ni expone boletos."
+      : "Muestra el estado de esta operación, sin exponer boletos de participaciones canceladas o no concretadas.";
   const statusLabel = detail.status === "PAID"
     ? "Pagada"
     : detail.status === "CANCELLED"
@@ -391,13 +397,18 @@ export const RaffleParticipationDetailView: React.FC<RaffleParticipationDetailVi
     }
   };
 
-  const handleGeneratePrivateLink = async () => {
-    if (isGeneratingPrivateLink) return;
-    setIsGeneratingPrivateLink(true);
+  const handleGeneratePrivateLink = async (scope: PrivateLinkRequestScope) => {
+    if (generatingPrivateLinkScope) return;
+    setGeneratingPrivateLinkScope(scope);
     try {
-      const generated = await apiRaffleParticipations.generatePrivateLink(detail.id);
-      setPrivateLink(generated);
-      showToast("Enlace privado generado.", "success");
+      const generated = await apiRaffleParticipations.generatePrivateLink(detail.id, scope);
+      setPrivateLinks((current) => ({ ...current, [scope]: generated }));
+      showToast(
+        generated.scope === "STATUS_ONLY"
+          ? "Enlace de estado generado."
+          : "Enlace privado generado.",
+        "success",
+      );
       void apiRaffleParticipations.getById(detail.id).then((updated) => {
         setDetail(updated);
         onLoaded(updated);
@@ -408,11 +419,11 @@ export const RaffleParticipationDetailView: React.FC<RaffleParticipationDetailVi
         "error",
       );
     } finally {
-      setIsGeneratingPrivateLink(false);
+      setGeneratingPrivateLinkScope(null);
     }
   };
 
-  const handleCopyPrivateLink = async () => {
+  const handleCopyPrivateLink = async (privateLink: GeneratedParticipationLink | undefined) => {
     if (!privateLink) return;
     try {
       await navigator.clipboard.writeText(privateLink.url);
@@ -423,11 +434,12 @@ export const RaffleParticipationDetailView: React.FC<RaffleParticipationDetailVi
   };
 
   const handleSendPrivateLink = async () => {
+    if (!privateLinkSendScope) return;
     if (isSendingPrivateLink) return;
     setIsSendingPrivateLink(true);
     try {
-      await apiRaffleParticipations.sendPrivateLink(detail.id);
-      setIsPrivateLinkSendConfirmOpen(false);
+      await apiRaffleParticipations.sendPrivateLink(detail.id, privateLinkSendScope);
+      setPrivateLinkSendScope(null);
       showToast("Envío solicitado; la entrega se confirmará en el historial.", "success");
       window.setTimeout(() => {
         void apiRaffleParticipations.getById(detail.id).then((updated) => {
@@ -444,6 +456,72 @@ export const RaffleParticipationDetailView: React.FC<RaffleParticipationDetailVi
       setIsSendingPrivateLink(false);
     }
   };
+
+  const renderPrivateLinkOption = (
+    scope: PrivateLinkRequestScope,
+    title: string,
+    description: string,
+    link: GeneratedParticipationLink | undefined,
+    canSend: boolean,
+  ) => (
+    <div
+      className="flex min-w-0 flex-col py-[var(--space-lg)] first:pt-0 last:pb-0"
+      style={{
+        gap: "var(--space-md)",
+      }}
+    >
+      <div className="flex min-w-0 flex-col" style={{ gap: "var(--space-xs)" }}>
+        <h4 className="text-h2 text-text-main">{title}</h4>
+        <p className="text-secondary text-text-muted">{description}</p>
+      </div>
+      {link && (
+        <div className="flex min-w-0 flex-col" style={{ gap: "var(--space-xs)" }}>
+          <label htmlFor={`raffle-private-link-${scope.toLowerCase()}`} className="text-metadata-label text-text-muted">
+            {link.scope === "STATUS_ONLY" ? "Enlace de estado generado" : "Enlace generado"}
+          </label>
+          <input
+            id={`raffle-private-link-${scope.toLowerCase()}`}
+            type="text"
+            readOnly
+            value={link.url}
+            className="min-h-[var(--h-input)] w-full min-w-0 border border-border-main bg-bg-muted px-[var(--space-md)] text-secondary text-text-main"
+            style={{ borderRadius: "var(--radius-inner-visual)" }}
+          />
+          <p className="text-secondary text-text-muted">
+            Vence el {formatDateTime(link.expiresAt)}.
+          </p>
+        </div>
+      )}
+      <div className="flex flex-wrap items-center" style={{ gap: "var(--space-sm)" }}>
+        <NexusSectionButton
+          onClick={() => void handleGeneratePrivateLink(scope)}
+          isLoading={generatingPrivateLinkScope === scope}
+          icon={Link2}
+        >
+          {link ? "Generar otro enlace" : "Generar enlace"}
+        </NexusSectionButton>
+        {link && (
+          <NexusSectionButton
+            onClick={() => void handleCopyPrivateLink(link)}
+            icon={Copy}
+            variant="secondary"
+          >
+            Copiar enlace
+          </NexusSectionButton>
+        )}
+        {canSend && link?.scope !== "STATUS_ONLY" && canSendMessages && (
+          <NexusSectionButton
+            onClick={() => setPrivateLinkSendScope(scope)}
+            isLoading={isSendingPrivateLink && privateLinkSendScope === scope}
+            icon={Send}
+            variant="secondary"
+          >
+            Enviar por WhatsApp
+          </NexusSectionButton>
+        )}
+      </div>
+    </div>
+  );
 
   return (
     <div className="grid grid-cols-1 items-start lg:grid-cols-3" style={{ gap: "var(--space-lg)" }}>
@@ -531,67 +609,28 @@ export const RaffleParticipationDetailView: React.FC<RaffleParticipationDetailVi
 
         {detail.origin === "PARTICIPANT" && canShareParticipationLinks && (
           <NexusSection
-            title={isStatusOnlySource ? "Enlace de estado" : "Enlace consolidado"}
-            subtitle={
-              isStatusOnlySource
-                ? "Consulta del resultado de esta operación"
-                : "Participaciones vigentes del cliente en esta rifa"
-            }
+            title="Enlaces privados"
+            subtitle="Comparte esta participación o reúne las vigentes del participante en esta rifa."
             icon={Link2}
             iconVariant="brand"
           >
-            <div className="flex flex-col" style={{ gap: "var(--space-md)" }}>
-              <p className="text-secondary text-text-muted">
-                {isStatusOnlySource
-                  ? "Este enlace explica si la operación se canceló, sigue pendiente o está en revisión. No muestra números de boleto ni confirma una participación."
-                  : "El enlace reúne las participaciones pagadas y los apartados vigentes asociados al teléfono del participante en esta rifa. No incluye boletos cancelados ni intentos de pago sin concretar."}
-              </p>
-              {privateLink && (
-                <div className="flex min-w-0 flex-col" style={{ gap: "var(--space-xs)" }}>
-                  <label htmlFor="raffle-participation-private-link" className="text-metadata-label text-text-muted">
-                    Enlace generado
-                  </label>
-                  <input
-                    id="raffle-participation-private-link"
-                    type="text"
-                    readOnly
-                    value={privateLink.url}
-                    className="min-h-[var(--h-input)] w-full min-w-0 border border-border-main bg-bg-muted px-[var(--space-md)] text-secondary text-text-main"
-                    style={{ borderRadius: "var(--radius-inner-visual)" }}
-                  />
-                  <p className="text-secondary text-text-muted">
-                    Vence el {formatDateTime(privateLink.expiresAt)}.
-                  </p>
-                </div>
+            <div className="flex flex-col divide-y divide-border-main/70">
+              {renderPrivateLinkOption(
+                "PARTICIPATION",
+                isStatusOnlySource ? "Esta operación" : "Esta participación",
+                isStatusOnlySource
+                  ? statusOnlyLinkDescription
+                  : "Muestra únicamente los boletos y el estado de esta participación.",
+                privateLinks.PARTICIPATION,
+                !isStatusOnlySource && detail.ticketCount > 0,
               )}
-              <div className="flex flex-wrap items-center" style={{ gap: "var(--space-sm)" }}>
-                <NexusSectionButton
-                  onClick={handleGeneratePrivateLink}
-                  isLoading={isGeneratingPrivateLink}
-                  icon={Link2}
-                >
-                  {privateLink
-                    ? "Generar otro enlace"
-                    : isStatusOnlySource
-                      ? "Generar enlace de estado"
-                      : "Generar enlace consolidado"}
-                </NexusSectionButton>
-                {privateLink && (
-                  <NexusSectionButton onClick={handleCopyPrivateLink} icon={Copy} variant="secondary">
-                    Copiar enlace
-                  </NexusSectionButton>
-                )}
-                {!isStatusOnlyLink && canSendMessages && (
-                  <NexusSectionButton
-                    onClick={() => setIsPrivateLinkSendConfirmOpen(true)}
-                    isLoading={isSendingPrivateLink}
-                    icon={Send}
-                    variant="secondary"
-                  >
-                    Enviar enlace consolidado
-                  </NexusSectionButton>
-                )}
-              </div>
+              {renderPrivateLinkOption(
+                "CONSOLIDATED",
+                "Participaciones vigentes en esta rifa",
+                "Reúne las participaciones pagadas y los apartados vigentes del participante en esta rifa. Excluye las canceladas y los intentos de pago no concretados.",
+                privateLinks.CONSOLIDATED,
+                true,
+              )}
             </div>
           </NexusSection>
         )}
@@ -831,7 +870,7 @@ export const RaffleParticipationDetailView: React.FC<RaffleParticipationDetailVi
           iconVariant="emerald"
           actionPlacement="below"
           action={
-            !isPaymentHold && canManageParticipation ? (
+            canManageParticipation ? (
               <NexusSectionButton onClick={handleOpenParticipantModal} icon={Edit2}>
                 Editar participante
               </NexusSectionButton>
@@ -1195,11 +1234,11 @@ export const RaffleParticipationDetailView: React.FC<RaffleParticipationDetailVi
           zIndex={270}
         />
         <NexusConfirmModal
-          isOpen={isPrivateLinkSendConfirmOpen}
-          onCancel={() => setIsPrivateLinkSendConfirmOpen(false)}
+          isOpen={Boolean(privateLinkSendScope)}
+          onCancel={() => setPrivateLinkSendScope(null)}
           onConfirm={handleSendPrivateLink}
-          title="¿Enviar el enlace privado?"
-          message={`Se generará un enlace nuevo y se enviará por WhatsApp a ${detail.customerPhone || "el teléfono registrado"}. Los enlaces anteriores seguirán activos.`}
+          title="¿Enviar el enlace privado por WhatsApp?"
+          message={`Se generará un enlace privado nuevo ${privateLinkSendScope === "CONSOLIDATED" ? "con las participaciones pagadas y los apartados vigentes de esta rifa" : "limitado a esta participación"} y se enviará a ${detail.customerPhone || "el teléfono registrado"}. Los enlaces anteriores seguirán activos.`}
           confirmLabel={isSendingPrivateLink ? "Enviando..." : "Enviar enlace"}
           tone="brand"
           icon={Send}
