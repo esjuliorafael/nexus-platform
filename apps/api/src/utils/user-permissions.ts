@@ -282,6 +282,7 @@ export function requiredPermissionForRequest(request: FastifyRequest): Permissio
   }
   if (starts(path, "/api/v1/ticket-sales/admin")) {
     if (path.endsWith("/private-link") || path.endsWith("/private-link/send")) return "raffles.participations.link.share";
+    if (path.endsWith("/cancel-paid")) return "raffles.financial.manage";
     if (path.endsWith("/status")) {
       return (request.body as { paymentStatus?: string } | undefined)?.paymentStatus === "PAID"
         ? "raffles.financial.manage"

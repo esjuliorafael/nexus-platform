@@ -23,6 +23,7 @@ import {
   RaffleFinancialStatus,
   RaffleParticipationOrigin,
   RaffleFinancialReason,
+  RafflePaidCancellationReason,
   RaffleOperationalOverview,
   RaffleResultAdmin,
   RaffleResultPreview,
@@ -1624,6 +1625,19 @@ export const apiRaffleParticipations = {
   ): Promise<RaffleParticipation> => {
     const response = await api.post(
       `/ticket-sales/admin/participations/${encodeURIComponent(id)}/revert-payment-confirmation`,
+    );
+    return response.data;
+  },
+  cancelPaidParticipation: async (
+    id: string,
+    data: {
+      reason: RafflePaidCancellationReason;
+      note?: string | null;
+    },
+  ): Promise<RaffleParticipation> => {
+    const response = await api.post(
+      `/ticket-sales/admin/participations/${encodeURIComponent(id)}/cancel-paid`,
+      data,
     );
     return response.data;
   },

@@ -40,6 +40,9 @@ jobs:
       - name: Test admin user permissions
         run: pnpm --filter @nexus/api test:user-permissions
 
+      - name: Test paid raffle participation cancellation
+        run: pnpm --filter @nexus/api test:raffle-paid-cancellation
+
       - name: Test storefront campaign validation
         run: pnpm --filter @nexus/api test:storefront-campaign
 

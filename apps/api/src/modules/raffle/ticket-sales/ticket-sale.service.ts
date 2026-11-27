@@ -32,6 +32,7 @@ import {
   calculateRaffleReservationDeadline,
   formatRaffleTimeLimit,
 } from "./raffle-reservation-expiration";
+import { assertPaidTransferCancellationEligible } from "./paid-participation-cancellation";
 import { createRaffleParticipationAccess } from "./raffle-participation-access.service";
 import {
   assertSharedParticipationAllowed,
@@ -475,6 +476,123 @@ export const ticketSaleService = {
         recipientPhone: sales[0].customerPhone,
       });
     }
+
+    return this.getParticipationAdmin(prisma, participationKey);
+  },
+
+  async cancelPaidTransferParticipation(
+    prisma: PrismaClient,
+    participationKey: string,
+    params: {
+      reason:
+        | "OPERATIONAL_PROTECTION"
+        | "PAYMENT_NOT_RECEIVED"
+        | "DATA_ENTRY_ERROR"
+        | "DUPLICATE"
+        | "REFUND_OR_RETURN"
+        | "OTHER";
+      note?: string | null;
+    },
+    actor: AuditActor,
+  ) {
+    const legacyMatch = /^sale-(\d+)$/.exec(participationKey);
+    const participationWhere = legacyMatch
+      ? { id: Number(legacyMatch[1]) }
+      : { reservationId: participationKey };
+    const sales = await prisma.ticketSale.findMany({
+      where: participationWhere,
+      orderBy: { ticketNumber: "asc" },
+    });
+
+    if (sales.length === 0) return null;
+    assertPaidTransferCancellationEligible(sales);
+
+    const saleIds = sales.map((sale) => sale.id);
+    const ticketNumbers = sales.map((sale) => sale.ticketNumber);
+    const raffleId = sales[0].raffleId;
+    const cancellationReasonLabels: Record<typeof params.reason, string> = {
+      OPERATIONAL_PROTECTION: "Operación interna o de prueba",
+      PAYMENT_NOT_RECEIVED: "Pago no recibido",
+      DATA_ENTRY_ERROR: "Error de captura",
+      DUPLICATE: "Registro duplicado",
+      REFUND_OR_RETURN: "Devolución ya realizada",
+      OTHER: "Otro",
+    };
+    const cancellationNote = params.note?.trim() || null;
+    const raffle = await prisma.raffle.findUnique({
+      where: { id: raffleId },
+      select: { resultPublishedAt: true },
+    });
+    if (raffle?.resultPublishedAt) {
+      throw new Error("RAFFLE_RESULT_ALREADY_PUBLISHED");
+    }
+
+    await prisma.$transaction(async (tx) => {
+      await tx.$executeRaw(
+        Prisma.sql`SELECT pg_advisory_xact_lock(7421, ${raffleId}::integer)`,
+      );
+
+      const currentSales = await tx.ticketSale.findMany({
+        where: { id: { in: saleIds } },
+        orderBy: { ticketNumber: "asc" },
+      });
+      if (currentSales.length !== saleIds.length) {
+        throw new Error("PARTICIPATION_CANCEL_CONFLICT");
+      }
+      assertPaidTransferCancellationEligible(currentSales);
+
+      const currentRaffle = await tx.raffle.findUnique({
+        where: { id: raffleId },
+        select: { resultPublishedAt: true },
+      });
+      if (currentRaffle?.resultPublishedAt) {
+        throw new Error("RAFFLE_RESULT_ALREADY_PUBLISHED");
+      }
+
+      const cancelled = await tx.ticketSale.updateMany({
+        where: { id: { in: saleIds }, paymentStatus: TicketStatus.PAID },
+        data: { paymentStatus: TicketStatus.CANCELLED },
+      });
+      if (cancelled.count !== saleIds.length) {
+        throw new Error("PARTICIPATION_CANCEL_CONFLICT");
+      }
+
+      if (sales[0].couponId) {
+        await tx.raffleCoupon.update({
+          where: { id: sales[0].couponId },
+          data: { usedCount: { decrement: 1 } },
+        });
+      }
+
+      await tx.raffleParticipationEvent.create({
+        data: {
+          participationId: participationKey,
+          raffleId,
+          eventType: "CANCELLED",
+          message: `Participación pagada cancelada desde Admin. Motivo: ${cancellationReasonLabels[params.reason]}.${cancellationNote ? ` Nota: ${cancellationNote}.` : ""} Los boletos fueron liberados.`,
+          ...auditActorData(actor),
+          previousState: {
+            paymentStatus: TicketStatus.PAID,
+            financialStatus: TicketFinancialStatus.NOT_RECOGNIZED,
+            origin: sales[0].origin,
+          },
+          nextState: { paymentStatus: TicketStatus.CANCELLED },
+          metadata: {
+            cancellationSource: "PAID_TRANSFER_ADMIN",
+            cancellationReason: params.reason,
+            note: cancellationNote,
+            ticketNumbers,
+          },
+        },
+      });
+    });
+
+    void publishTicketAvailabilityChanged(raffleId).catch((error) => {
+      console.error(
+        "[Raffle availability] Could not publish cancelled paid participation:",
+        error,
+      );
+    });
 
     return this.getParticipationAdmin(prisma, participationKey);
   },

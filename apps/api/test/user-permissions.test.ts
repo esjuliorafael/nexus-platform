@@ -89,6 +89,10 @@ test("maps high-impact admin operations to explicit permissions", () => {
     "raffles.participations.manage",
   );
   assert.equal(
+    requiredPermissionForRequest(makeRequest("/api/v1/ticket-sales/admin/participations/8/cancel-paid", "POST")),
+    "raffles.financial.manage",
+  );
+  assert.equal(
     requiredPermissionForRequest(makeRequest("/api/v1/ticket-sales/admin/participations/8/private-link", "POST")),
     "raffles.participations.link.share",
   );

@@ -848,6 +848,8 @@ export type RaffleFinancialReason =
   | "REFUND_OR_RETURN"
   | "OTHER";
 
+export type RafflePaidCancellationReason = RaffleFinancialReason;
+
 export interface RafflePaymentAttempt {
   id: string;
   status: string;

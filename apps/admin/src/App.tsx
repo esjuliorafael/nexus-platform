@@ -6,6 +6,7 @@ import {
   X,
   Check,
   CheckCircle2,
+  CircleX,
   Settings,
   Save,
   UserPlus,
@@ -120,6 +121,7 @@ import {
   type RaffleParticipationAdvancedFilters,
 } from "./components/Raffle/Participations/RaffleParticipationFiltersModal";
 import { RaffleParticipationDetailView } from "./components/Raffle/Participations/RaffleParticipationDetailView";
+import { RafflePaidParticipationCancellationModal } from "./components/Raffle/Participations/RafflePaidParticipationCancellationModal";
 import { RaffleSettingsView } from "./components/System/Raffle/RaffleSettingsView";
 import { RaffleIntelligenceView } from "./components/System/Intelligence/RaffleIntelligenceView";
 import {
@@ -148,6 +150,7 @@ import {
   BillingPayment,
   Raffle,
   RaffleParticipation,
+  RafflePaidCancellationReason,
   User,
 } from "./types";
 import { effectivePermissionIdsForRole, userHasPermission, type PermissionId } from "@nexus/types";
@@ -869,6 +872,8 @@ function App() {
   >("orders-tab");
   const [selectedRaffleParticipation, setSelectedRaffleParticipation] =
     useState<RaffleParticipation | null>(null);
+  const [isPaidParticipationCancellationOpen, setIsPaidParticipationCancellationOpen] = useState(false);
+  const [isCancellingPaidParticipation, setIsCancellingPaidParticipation] = useState(false);
   const [raffleParticipationReturnMode, setRaffleParticipationReturnMode] =
     useState<
       "dashboard" | "operations" | "participations" | "detail" | "tickets"
@@ -1874,6 +1879,31 @@ function App() {
     }
   };
 
+  const handleCancelPaidRaffleParticipation = async (data: {
+    reason: RafflePaidCancellationReason;
+    note: string | null;
+  }) => {
+    if (!selectedRaffleParticipation || isCancellingPaidParticipation) return;
+    setIsCancellingPaidParticipation(true);
+    try {
+      const updated = await apiRaffleParticipations.cancelPaidParticipation(
+        selectedRaffleParticipation.id,
+        data,
+      );
+      setSelectedRaffleParticipation(updated);
+      setIsPaidParticipationCancellationOpen(false);
+      showToast("Participación cancelada; boletos liberados");
+    } catch (error: any) {
+      showToast(
+        error?.response?.data?.message ||
+          "No se pudo cancelar la participación pagada",
+        "error",
+      );
+    } finally {
+      setIsCancellingPaidParticipation(false);
+    }
+  };
+
   const handleRestoreRaffleParticipation = async (confirmPayment = false) => {
     if (!selectedRaffleParticipation) return;
     try {
@@ -2221,27 +2251,40 @@ function App() {
       selectedRaffleParticipation?.status === "PAID"
     ) {
       return (
-        <NexusSectionButton
-          variant="secondary"
-          icon={RotateCcw}
-          className="w-full whitespace-nowrap sm:w-auto"
-          onClick={() =>
-            setConfirmDialog({
-              isOpen: true,
-              title: "¿Revertir confirmación?",
-              message:
-                "La participación volverá a apartada. Se conservará el plazo original y se enviará nuevamente el mensaje de apartado con el tiempo restante; no se crearán 24 horas nuevas.",
-              confirmLabel: "Revertir confirmación",
-              variant: "warning",
-              onConfirm: async () => {
-                await handleRevertRafflePaymentConfirmation();
-                closeConfirm();
-              },
-            })
-          }
+        <div
+          className="flex w-full flex-col sm:flex-row md:w-auto"
+          style={{ gap: "var(--space-sm)" }}
         >
-          Revertir confirmación
-        </NexusSectionButton>
+          <NexusSectionButton
+            variant="secondary"
+            icon={RotateCcw}
+            className="w-full whitespace-nowrap sm:w-auto"
+            onClick={() =>
+              setConfirmDialog({
+                isOpen: true,
+                title: "¿Revertir confirmación?",
+                message:
+                  "La participación volverá a apartada. Se conservará el plazo original y se enviará nuevamente el mensaje de apartado con el tiempo restante; no se crearán 24 horas nuevas.",
+                confirmLabel: "Revertir confirmación",
+                variant: "warning",
+                onConfirm: async () => {
+                  await handleRevertRafflePaymentConfirmation();
+                  closeConfirm();
+                },
+              })
+            }
+          >
+            Revertir confirmación
+          </NexusSectionButton>
+          <NexusSectionButton
+            variant="danger"
+            icon={CircleX}
+            className="w-full whitespace-nowrap sm:w-auto"
+            onClick={() => setIsPaidParticipationCancellationOpen(true)}
+          >
+            Cancelar participación
+          </NexusSectionButton>
+        </div>
       );
     }
 
@@ -3588,6 +3631,17 @@ function App() {
               setRaffleTicketBoardFilter(DEFAULT_TICKET_BOARD_FILTER);
               setIsRaffleTicketBoardFiltersOpen(false);
             }}
+          />
+          <RafflePaidParticipationCancellationModal
+            isOpen={isPaidParticipationCancellationOpen}
+            participation={selectedRaffleParticipation}
+            isSubmitting={isCancellingPaidParticipation}
+            onClose={() => {
+              if (!isCancellingPaidParticipation) {
+                setIsPaidParticipationCancellationOpen(false);
+              }
+            }}
+            onConfirm={handleCancelPaidRaffleParticipation}
           />
           <ConfirmModal {...confirmDialog} onCancel={closeConfirm} />
           {toast && (

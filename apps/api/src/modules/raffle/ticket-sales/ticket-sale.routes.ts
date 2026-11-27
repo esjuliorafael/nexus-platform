@@ -281,6 +281,86 @@ export async function ticketSaleRoutes(server: FastifyInstance) {
     }
   });
 
+  server.post("/admin/participations/:participationId/cancel-paid", { preHandler: [server.authenticate] }, async (request, reply) => {
+    const schema = z.object({
+      reason: z.enum([
+        "OPERATIONAL_PROTECTION",
+        "PAYMENT_NOT_RECEIVED",
+        "DATA_ENTRY_ERROR",
+        "DUPLICATE",
+        "REFUND_OR_RETURN",
+        "OTHER",
+      ]),
+      note: z.string().trim().max(500).nullable().optional(),
+    }).superRefine((body, context) => {
+      if (["OTHER", "REFUND_OR_RETURN"].includes(body.reason) && !body.note?.trim()) {
+        context.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["note"],
+          message: "Escribe una nota para documentar este motivo.",
+        });
+      }
+    });
+
+    try {
+      const actor = await requireAdminActor(server, request, reply);
+      if (!actor) return;
+      let body: z.infer<typeof schema>;
+      try {
+        body = schema.parse(request.body);
+      } catch (error: any) {
+        if (error?.issues) {
+          return reply.status(400).send({
+            message: "Validation error",
+            errors: error.issues,
+          });
+        }
+        throw error;
+      }
+
+      const { participationId } = request.params as { participationId: string };
+      const participation = await ticketSaleService.cancelPaidTransferParticipation(
+        rafflePrisma,
+        participationId,
+        body,
+        actor,
+      );
+      if (!participation) {
+        return reply.status(409).send({
+          message: "La participación ya no está disponible para cancelarse.",
+        });
+      }
+      return attachWhatsappLogs(participation);
+    } catch (error: any) {
+      if (error?.message === "PARTICIPATION_NOT_FULLY_PAID") {
+        return reply.status(409).send({
+          message: "Solo se pueden cancelar participaciones completamente pagadas desde esta acción.",
+        });
+      }
+      if (error?.message === "MERCADOPAGO_PAYMENT_CANCELLATION_REQUIRES_REFUND") {
+        return reply.status(409).send({
+          message: "Los pagos de Mercado Pago deben cancelarse mediante una devolución.",
+        });
+      }
+      if (error?.message === "FINANCIAL_RECONCILIATION_REQUIRED") {
+        return reply.status(409).send({
+          message: "Antes de liberar los boletos, marca la operación como No reconocida y registra el motivo financiero.",
+        });
+      }
+      if (error?.message === "RAFFLE_RESULT_ALREADY_PUBLISHED") {
+        return reply.status(409).send({
+          message: "Los resultados ya fueron publicados; no se puede cancelar esta participación.",
+        });
+      }
+      if (error?.message === "PARTICIPATION_CANCEL_CONFLICT") {
+        return reply.status(409).send({
+          message: "La participación cambió mientras se cancelaba. Actualiza la pantalla e inténtalo nuevamente.",
+        });
+      }
+      throw error;
+    }
+  });
+
   server.post("/admin/participations/:participationId/restore", { preHandler: [server.authenticate] }, async (request, reply) => {
     try {
       const actor = await requireAdminActor(server, request, reply);
