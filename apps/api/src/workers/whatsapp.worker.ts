@@ -38,6 +38,7 @@ import {
 import { enqueueRafflePaymentInstructionsAfterDelivery } from "../modules/raffle/ticket-sales/raffle-payment-instructions-queue";
 import { finalizeManualParticipationLinkDelivery } from "../modules/raffle/ticket-sales/raffle-participation-private-link-delivery";
 import {
+  formatParticipationTicketDateTime,
   getParticipationTicketCleanupJobId,
   getParticipationTicketStorageKey,
   uploadParticipationTicketImage,
@@ -1607,21 +1608,6 @@ export const whatsappWorker = new Worker<WhatsappJobData>(
           const expiresAt = expiresAtValue
             ? new Date(String(expiresAtValue))
             : null;
-          const dateTime = (value: Date, long = false) =>
-            new Intl.DateTimeFormat("es-MX", {
-              ...(long
-                ? {
-                    day: "numeric",
-                    month: "long",
-                    year: "numeric",
-                  }
-                : { day: "numeric", month: "short" }),
-              hour: "numeric",
-              minute: "2-digit",
-              timeZone: "America/Mexico_City",
-            })
-              .format(value)
-              .replace(",", long ? " a las" : "");
           const duration = expiresAt
             ? (() => {
                 const minutes = Math.max(
@@ -1681,10 +1667,10 @@ export const whatsappWorker = new Worker<WhatsappJobData>(
               status: participationTicketStatus,
               raffleName: sales[0].raffle.title,
               drawDate: sales[0].raffle.drawDate
-                ? dateTime(sales[0].raffle.drawDate, true)
+                ? formatParticipationTicketDateTime(sales[0].raffle.drawDate, true)
                 : "Fecha por confirmar",
               participantName: sales[0].customerName,
-              eventDate: dateTime(eventAt),
+              eventDate: formatParticipationTicketDateTime(eventAt),
               ticketNumbers: sales.map((sale: any) => String(sale.ticketNumber)),
               opportunities: sales.map((sale: any) => ({
                 ticketNumber: String(sale.ticketNumber),
@@ -1694,7 +1680,7 @@ export const whatsappWorker = new Worker<WhatsappJobData>(
                 minimumFractionDigits: 2,
                 maximumFractionDigits: 2,
               }),
-              expiresAt: expiresAt ? dateTime(expiresAt) : null,
+              expiresAt: expiresAt ? formatParticipationTicketDateTime(expiresAt) : null,
               reservedDuration: duration,
               releaseReason:
                 ticketEvent?.eventType === "AUTO_CANCELLED"

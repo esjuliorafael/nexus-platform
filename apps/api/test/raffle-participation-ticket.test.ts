@@ -2,11 +2,23 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import sharp from "sharp";
 import {
+  formatParticipationTicketDateTime,
   getParticipationTicketCleanupJobId,
   getParticipationTicketStatusForTemplate,
   getParticipationTicketStorageKey,
   renderParticipationTicketJpeg,
 } from "../src/modules/raffle/ticket-sales/raffle-participation-ticket.service";
+
+test("formats ticket dates in the tenant's Mexico City timezone", () => {
+  assert.equal(
+    formatParticipationTicketDateTime(new Date("2026-11-28T02:00:00.000Z"), true),
+    "27 de noviembre de 2026 a las 8:00 p.m.",
+  );
+  assert.equal(
+    formatParticipationTicketDateTime(new Date("2026-11-16T14:44:27.406Z")),
+    "16 nov 8:44 a.m.",
+  );
+});
 
 const baseTicket = {
   status: "RESERVED" as const,

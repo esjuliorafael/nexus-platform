@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { AlertTriangle, Calendar, CheckCircle2, CircleX, Clock, Copy, CreditCard, Edit2, Hash, History, Link2, MapPin, MessageCircle, Phone, RotateCcw, Save, Send, ShieldCheck, Sparkles, Ticket, UserRound, UsersRound, Waypoints } from "lucide-react";
+import { AlertTriangle, Calendar, CheckCircle2, CircleX, Clock, Copy, CreditCard, Download, Edit2, Hash, History, Link2, MapPin, MessageCircle, Phone, RotateCcw, Save, Send, ShieldCheck, Sparkles, Ticket, UserRound, UsersRound, Waypoints } from "lucide-react";
 import { apiRaffleParticipations } from "../../../api";
 import { MEXICO_STATES } from "../../../constants";
 import { RaffleFinancialReason, RaffleParticipation, RaffleParticipationTicket, WhatsAppMessageLog } from "../../../types";
@@ -143,6 +143,7 @@ export const RaffleParticipationDetailView: React.FC<RaffleParticipationDetailVi
   const [isFinancialDispositionModalOpen, setIsFinancialDispositionModalOpen] = useState(false);
   const [isSavingFinancialDisposition, setIsSavingFinancialDisposition] = useState(false);
   const [isResendingWhatsApp, setIsResendingWhatsApp] = useState(false);
+  const [isDownloadingTicket, setIsDownloadingTicket] = useState(false);
   const [privateLinks, setPrivateLinks] = useState<Partial<Record<PrivateLinkRequestScope, GeneratedParticipationLink>>>({});
   const [generatingPrivateLinkScope, setGeneratingPrivateLinkScope] = useState<PrivateLinkRequestScope | null>(null);
   const [privateLinkSendScope, setPrivateLinkSendScope] = useState<PrivateLinkRequestScope | null>(null);
@@ -397,6 +398,34 @@ export const RaffleParticipationDetailView: React.FC<RaffleParticipationDetailVi
     }
   };
 
+  const handleDownloadTicket = async () => {
+    if (isDownloadingTicket || detail.status !== "PAID" || detail.ticketCount < 1) return;
+    setIsDownloadingTicket(true);
+    try {
+      const blob = await apiRaffleParticipations.downloadTicket(detail.id);
+      const url = window.URL.createObjectURL(blob);
+      const ticketLabel = detail.ticketNumbers
+        .slice(0, 4)
+        .map((number) => String(number).replace(/\D/g, ""))
+        .filter(Boolean)
+        .join("-");
+      const extraCount = Math.max(0, detail.ticketNumbers.length - 4);
+      const fileName = `ticket-participacion-rifa-${detail.raffleId}-${ticketLabel || "participacion"}${extraCount ? `-mas-${extraCount}` : ""}.jpg`;
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = fileName;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.setTimeout(() => window.URL.revokeObjectURL(url), 0);
+      showToast("Ticket de participación descargado.", "success");
+    } catch {
+      showToast("No se pudo descargar el ticket. Verifica que la participación siga pagada.", "error");
+    } finally {
+      setIsDownloadingTicket(false);
+    }
+  };
+
   const handleGeneratePrivateLink = async (scope: PrivateLinkRequestScope) => {
     if (generatingPrivateLinkScope) return;
     setGeneratingPrivateLinkScope(scope);
@@ -533,14 +562,31 @@ export const RaffleParticipationDetailView: React.FC<RaffleParticipationDetailVi
           iconVariant={detail.status === "PAYMENT_REVIEW" ? "orange" : "brand"}
           actionPlacement="below"
           action={
-            !isPaymentHold && canManageRaffleFinancial ? (
-              <NexusSectionButton
-                onClick={handleOpenFinancialDispositionModal}
-                icon={ShieldCheck}
-                variant="secondary"
-              >
-                Ajustar estado financiero
-              </NexusSectionButton>
+            !isPaymentHold ? (
+              <div className="flex flex-col sm:flex-row sm:flex-wrap" style={{ gap: "var(--space-sm)" }}>
+                {detail.status === "PAID" && detail.ticketCount > 0 && (
+                  <NexusSectionButton
+                    onClick={() => void handleDownloadTicket()}
+                    isLoading={isDownloadingTicket}
+                    icon={Download}
+                    variant="brand"
+                    className="w-full sm:w-auto"
+                    title="Descargar el ticket de esta participación"
+                  >
+                    Descargar ticket
+                  </NexusSectionButton>
+                )}
+                {canManageRaffleFinancial && (
+                  <NexusSectionButton
+                    onClick={handleOpenFinancialDispositionModal}
+                    icon={ShieldCheck}
+                    variant="secondary"
+                    className="w-full sm:w-auto"
+                  >
+                    Ajustar estado financiero
+                  </NexusSectionButton>
+                )}
+              </div>
             ) : undefined
           }
         >

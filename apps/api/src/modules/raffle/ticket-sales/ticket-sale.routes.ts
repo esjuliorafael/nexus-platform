@@ -18,6 +18,11 @@ import {
   generateParticipationPrivateLink,
   sendParticipationPrivateLink,
 } from "./raffle-participation-private-link.service";
+import {
+  formatParticipationTicketDateTime,
+  renderParticipationTicketJpeg,
+} from "./raffle-participation-ticket.service";
+import { getParticipationUnitPrice } from "./shared-participation";
 
 export async function ticketSaleRoutes(server: FastifyInstance) {
   const rafflePrisma = server.rafflePrisma;
@@ -45,6 +50,111 @@ export async function ticketSaleRoutes(server: FastifyInstance) {
     if (!participation) return reply.status(404).send({ message: "Raffle participation not found" });
 
     return attachWhatsappLogs(participation);
+  });
+
+  server.get("/admin/participations/:participationId/ticket", { preHandler: [server.authenticate] }, async (request, reply) => {
+    const paramsSchema = z.object({
+      participationId: z.string().trim().min(1).max(100),
+    });
+    let participationId: string;
+    try {
+      ({ participationId } = paramsSchema.parse(request.params));
+    } catch (error: any) {
+      if (error?.issues) {
+        return reply.status(400).send({ message: "Validation error", errors: error.issues });
+      }
+      throw error;
+    }
+
+    const participation = await ticketSaleService.getParticipationAdmin(rafflePrisma, participationId);
+    if (!participation) return reply.status(404).send({ message: "Raffle participation not found" });
+    if (
+      participation.recordType === "PAYMENT_HOLD" ||
+      participation.status !== "PAID" ||
+      participation.ticketCount < 1 ||
+      !participation.tickets?.length
+    ) {
+      return reply.status(409).send({
+        message: "Solo se puede descargar el ticket de una participación pagada con boletos confirmados.",
+      });
+    }
+
+    const [raffle, brandLogo] = await Promise.all([
+      rafflePrisma.raffle.findUnique({
+        where: { id: participation.raffleId },
+        select: { drawDate: true },
+      }),
+      storePrisma.setting.findUnique({
+        where: { key: "branding_logo_url" },
+        select: { value: true },
+      }),
+    ]);
+    if (!raffle) return reply.status(404).send({ message: "Raffle not found" });
+
+    const tickets = participation.tickets as Array<{
+      number: string;
+      opportunities?: unknown;
+      shareCount?: number | null;
+    }>;
+    const ticketNumbers = tickets.map((ticket) => String(ticket.number));
+    const confirmationEvent = participation.activityEvents?.find((event: any) =>
+      ["PAYMENT_CONFIRMED", "RESTORED_AND_PAID"].includes(event.eventType),
+    );
+    const eventAt = confirmationEvent?.createdAt
+      ? new Date(confirmationEvent.createdAt)
+      : new Date(participation.createdAt);
+    const opportunities = tickets.map((ticket) => ({
+      ticketNumber: String(ticket.number),
+      numbers: (Array.isArray(ticket.opportunities) ? ticket.opportunities : [])
+        .filter((value): value is string | number =>
+          typeof value === "string" || typeof value === "number",
+        )
+        .map(String)
+        .sort((left, right) => Number(left) - Number(right) || left.localeCompare(right)),
+    }));
+    const amount = Math.max(
+      0,
+      tickets.reduce(
+        (sum, ticket) => sum + getParticipationUnitPrice(
+          participation.ticketPrice,
+          ticket.shareCount === 2 ? "SHARED" : "FULL",
+        ),
+        0,
+      ) - Number(participation.discountTotal || 0),
+    );
+    const rendered = await renderParticipationTicketJpeg(
+      {
+        status: "CONFIRMED",
+        raffleName: participation.raffleTitle,
+        drawDate: raffle.drawDate
+          ? formatParticipationTicketDateTime(raffle.drawDate, true)
+          : "Fecha por confirmar",
+        participantName: participation.customerName,
+        eventDate: formatParticipationTicketDateTime(eventAt),
+        ticketNumbers,
+        opportunities,
+        amount: amount.toLocaleString("en-US", {
+          minimumFractionDigits: 2,
+          maximumFractionDigits: 2,
+        }),
+        expiresAt: null,
+        reservedDuration: null,
+      },
+      brandLogo?.value,
+    );
+    const ticketLabel = ticketNumbers
+      .slice(0, 4)
+      .map((number) => number.replace(/\D/g, ""))
+      .filter(Boolean)
+      .join("-");
+    const extraCount = Math.max(0, ticketNumbers.length - 4);
+    const fileName = `ticket-participacion-rifa-${participation.raffleId}-${ticketLabel}${extraCount ? `-mas-${extraCount}` : ""}.jpg`;
+
+    return reply
+      .header("Content-Type", "image/jpeg")
+      .header("Content-Disposition", `attachment; filename="${fileName}"`)
+      .header("Cache-Control", "private, no-store")
+      .send(rendered.buffer);
   });
 
   server.get("/admin/raffles/:raffleId/overview", { preHandler: [server.authenticate] }, async (request, reply) => {

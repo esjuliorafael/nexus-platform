@@ -101,6 +101,10 @@ test("maps high-impact admin operations to explicit permissions", () => {
     "raffles.participations.link.share",
   );
   assert.equal(
+    requiredPermissionForRequest(makeRequest("/api/v1/ticket-sales/admin/participations/8/ticket")),
+    "raffles.participations.view",
+  );
+  assert.equal(
     requiredPermissionForRequest(makeRequest("/api/v1/raffles/admin/42/result/campaigns", "POST")),
     "messaging.send",
   );
@@ -237,6 +241,26 @@ test("private participation links require both participation access and the dedi
     false,
   );
   assert.equal((await authorize([], "SUPERADMIN")).sent, false);
+});
+
+test("participation ticket downloads require read access to raffle participations", async () => {
+  const authorize = async (permissions: string[]) => {
+    const reply: any = {
+      sent: false,
+      statusCode: 200,
+      status(code: number) { this.statusCode = code; return this; },
+      send(body: unknown) { this.sent = true; this.body = body; return body; },
+    };
+    await authorizeAdminRequest(
+      { authenticate: async () => undefined } as any,
+      makeRequest("/api/v1/ticket-sales/admin/participations/8/ticket", "GET", permissions),
+      reply,
+    );
+    return reply;
+  };
+
+  assert.equal((await authorize(["raffles.participations.view"])).sent, false);
+  assert.equal((await authorize(["orders.view"])).statusCode, 403);
 });
 
 test("scopes settings reads by key and reserves platform values for Superadmin", () => {

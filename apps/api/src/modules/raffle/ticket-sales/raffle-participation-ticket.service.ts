@@ -48,6 +48,19 @@ export type ParticipationTicketData = {
   brandName?: string;
 };
 
+export function formatParticipationTicketDateTime(value: Date, long = false) {
+  return new Intl.DateTimeFormat("es-MX", {
+    ...(long
+      ? { day: "numeric", month: "long", year: "numeric" }
+      : { day: "numeric", month: "short" }),
+    hour: "numeric",
+    minute: "2-digit",
+    timeZone: "America/Mexico_City",
+  })
+    .format(value)
+    .replace(",", long ? " a las" : "");
+}
+
 const layoutWidth = 402;
 const renderWidth = 900;
 const renderScale = renderWidth / layoutWidth;

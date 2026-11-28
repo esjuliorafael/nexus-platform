@@ -1557,6 +1557,13 @@ export const apiRaffleParticipations = {
     );
     return response.data;
   },
+  downloadTicket: async (id: string): Promise<Blob> => {
+    const response = await api.get(
+      `/ticket-sales/admin/participations/${encodeURIComponent(id)}/ticket`,
+      { responseType: "blob" },
+    );
+    return response.data;
+  },
   getRaffleOverview: async (
     raffleId: string | number,
   ): Promise<RaffleOperationalOverview> => {
