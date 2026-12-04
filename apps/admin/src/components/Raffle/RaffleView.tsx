@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { Loader2, PlusCircle, Ticket } from "lucide-react";
+import { Loader2, PlusCircle, RotateCcw, Ticket } from "lucide-react";
 import { apiRaffles, type RaffleCouponRecord } from "../../api";
 import { Raffle, RaffleParticipation } from "../../types";
 import { EmptyState } from "../ui/EmptyState";
@@ -23,9 +23,20 @@ import {
 } from "./RaffleFiltersModal";
 
 const ITEMS_PER_PAGE = 8;
+type RaffleOperationalState = Exclude<RaffleStatusFilter, "all">;
+
+const RAFFLE_STATE_PRIORITY: Record<RaffleOperationalState, number> = {
+  open: 0,
+  upcoming: 1,
+  paused: 2,
+  closed: 3,
+  finished: 4,
+  cancelled: 5,
+};
 
 interface RaffleViewProps {
   searchQuery: string;
+  onClearFilters: () => void;
   canViewRaffles: boolean;
   canManageRaffles: boolean;
   canManageRaffleCoupons: boolean;
@@ -73,6 +84,7 @@ interface RaffleViewProps {
 
 export const RaffleView: React.FC<RaffleViewProps> = ({
   searchQuery,
+  onClearFilters,
   canViewRaffles,
   canManageRaffles,
   canManageRaffleCoupons,
@@ -153,7 +165,7 @@ export const RaffleView: React.FC<RaffleViewProps> = ({
     const normalizedIdQuery = query.replace(/^#/, "");
     const now = Date.now();
 
-    const getOperationalState = (raffle: Raffle): RaffleStatusFilter => {
+    const getOperationalState = (raffle: Raffle): RaffleOperationalState => {
       if (raffle.status === "FINISHED") return "finished";
       if (raffle.status === "CANCELLED") return "cancelled";
       if (!raffle.published) return "paused";
@@ -203,12 +215,16 @@ export const RaffleView: React.FC<RaffleViewProps> = ({
         );
       })
       .sort((left, right) => {
+        const stateDifference =
+          RAFFLE_STATE_PRIORITY[getOperationalState(left)] -
+          RAFFLE_STATE_PRIORITY[getOperationalState(right)];
+        if (stateDifference !== 0) return stateDifference;
         if (left.featured !== right.featured) return left.featured ? -1 : 1;
         if (left.featured && right.featured) {
-          return (
+          const featuredOrderDifference =
             (left.featuredOrder ?? Number.MAX_SAFE_INTEGER) -
-            (right.featuredOrder ?? Number.MAX_SAFE_INTEGER)
-          );
+            (right.featuredOrder ?? Number.MAX_SAFE_INTEGER);
+          if (featuredOrderDifference !== 0) return featuredOrderDifference;
         }
         return (
           new Date(right.createdAt).getTime() -
@@ -618,6 +634,14 @@ export const RaffleView: React.FC<RaffleViewProps> = ({
         icon={Ticket}
         title="Sin resultados"
         description="No encontramos rifas que coincidan con tu búsqueda y filtros."
+        action={
+          <NexusSectionButton
+            icon={RotateCcw}
+            onClick={onClearFilters}
+          >
+            Limpiar búsqueda y filtros
+          </NexusSectionButton>
+        }
       />
     );
   }

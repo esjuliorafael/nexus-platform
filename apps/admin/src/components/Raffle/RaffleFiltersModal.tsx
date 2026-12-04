@@ -25,7 +25,7 @@ export interface RaffleAdvancedFilters {
 }
 
 export const DEFAULT_RAFFLE_ADVANCED_FILTERS: RaffleAdvancedFilters = {
-  status: "open",
+  status: "all",
   type: "all",
   access: "all",
   featured: "all",

@@ -3184,6 +3184,10 @@ function App() {
                   ) : (
                     <RaffleView
                       searchQuery={raffleSearchQuery}
+                      onClearFilters={() => {
+                        setRaffleSearchQuery("");
+                        setRaffleAdvancedFilters(DEFAULT_RAFFLE_ADVANCED_FILTERS);
+                      }}
                       canViewRaffles={canViewRaffles}
                       canManageRaffles={canManageRaffles}
                       canManageRaffleCoupons={canManageRaffleCoupons}
