@@ -1,0 +1,6 @@
+services:
+  trojes-api:
+    environment:
+      - NEXUS_TICKET_FONT_DIR=/usr/local/share/fonts/nexus-ticket
+    volumes:
+      - ./private-ticket-fonts:/usr/local/share/fonts/nexus-ticket:ro

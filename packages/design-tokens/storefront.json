@@ -1,0 +1,121 @@
+{
+  "space": {
+    "xs": { "css": "0.25rem", "px": 4 },
+    "sm": { "css": "0.5rem", "px": 8 },
+    "base": { "css": "0.75rem", "px": 12 },
+    "md": {
+      "css": "clamp(1rem, 2vw, 1.5rem)",
+      "fluid": { "minRem": 1, "preferredVw": 2, "maxRem": 1.5 }
+    },
+    "lg": {
+      "css": "clamp(1.5rem, 4vw, 2.5rem)",
+      "fluid": { "minRem": 1.5, "preferredVw": 4, "maxRem": 2.5 }
+    },
+    "fieldGroup": {
+      "css": "calc(var(--sf-space-base) + var(--sf-space-sm))",
+      "sum": ["base", "sm"]
+    },
+    "xl": {
+      "css": "calc(var(--sf-space-lg) * 2)",
+      "multiply": { "token": "lg", "factor": 2 }
+    },
+    "2xl": {
+      "css": "calc(var(--sf-space-lg) * 3)",
+      "multiply": { "token": "lg", "factor": 3 }
+    },
+    "3xl": {
+      "css": "calc(var(--sf-space-lg) * 4)",
+      "multiply": { "token": "lg", "factor": 4 }
+    }
+  },
+  "inset": {
+    "pageMobile": { "css": "1.5rem", "rem": 1.5 },
+    "pageDesktop": { "css": "2.5rem", "rem": 2.5 }
+  },
+  "size": {
+    "innerIconBadge": { "css": "var(--sf-space-base)", "space": "base" }
+  },
+  "fontFamily": {
+    "body": "'Satoshi', Arial, sans-serif",
+    "display": "'Cabinet Grotesk', Arial, sans-serif"
+  },
+  "typography": {
+    "hero": {
+      "fontSize": { "minRem": 1.875, "preferredVw": 5, "maxRem": 2.5 },
+      "weight": 900,
+      "letterSpacingEm": -0.05,
+      "lineHeight": 0.9,
+      "family": "display"
+    },
+    "campaignOffer": {
+      "fontSize": { "minRem": 4, "preferredVw": 5, "maxRem": 4.5 },
+      "weight": 900,
+      "letterSpacingEm": 0,
+      "lineHeight": 1,
+      "family": "display"
+    },
+    "display": {
+      "fontSize": { "minRem": 1.5, "preferredVw": 4, "maxRem": 2 },
+      "weight": 800,
+      "letterSpacingEm": -0.04,
+      "lineHeight": 1,
+      "family": "display"
+    },
+    "h1": {
+      "fontSize": { "minRem": 1.2, "preferredVw": 2.5, "maxRem": 1.5 },
+      "weight": 700,
+      "letterSpacingEm": -0.02,
+      "lineHeight": 1.15,
+      "family": "body"
+    },
+    "h2": {
+      "fontSize": { "minRem": 1.05, "preferredVw": 2, "maxRem": 1.25 },
+      "weight": 600,
+      "letterSpacingEm": -0.01,
+      "lineHeight": 1.3,
+      "family": "body"
+    },
+    "subtitle": {
+      "fontSize": { "minRem": 0.875, "preferredVw": 1.1, "maxRem": 1 },
+      "weight": 700,
+      "letterSpacingEm": 0,
+      "lineHeight": 1.35,
+      "family": "body"
+    },
+    "body": {
+      "fontSize": { "minRem": 0.9375, "preferredVw": 1.2, "maxRem": 1 },
+      "weight": 400,
+      "letterSpacingEm": 0,
+      "lineHeight": 1.6,
+      "family": "body"
+    },
+    "secondary": {
+      "fontSize": { "minRem": 0.8, "preferredVw": 1, "maxRem": 0.875 },
+      "weight": 500,
+      "letterSpacingEm": 0,
+      "lineHeight": 1.5,
+      "family": "body"
+    },
+    "note": {
+      "fontSize": { "minRem": 0.7, "preferredVw": 0.9, "maxRem": 0.75 },
+      "weight": 400,
+      "letterSpacingEm": 0,
+      "lineHeight": 1.4,
+      "family": "body"
+    },
+    "label": {
+      "fontSize": { "minRem": 0.6, "preferredVw": 0.7, "maxRem": 0.6875 },
+      "weight": 700,
+      "letterSpacingEm": 0.08,
+      "lineHeight": 1.4,
+      "family": "body"
+    },
+    "caption": {
+      "fontSize": { "minRem": 0.55, "preferredVw": 0.65, "maxRem": 0.625 },
+      "weight": 800,
+      "letterSpacingEm": 0.1,
+      "lineHeight": 1,
+      "family": "body"
+    }
+  }
+}

@@ -8,6 +8,9 @@ services:
     env_file: .env
     environment:
       - PORT=8080
+      - NEXUS_TICKET_FONT_DIR=/usr/local/share/fonts/nexus-ticket
+    volumes:
+      - ${NEXUS_TICKET_FONTS_DIR:-./private-ticket-fonts}:/usr/local/share/fonts/nexus-ticket:ro
     networks:
       - nexus-network
 

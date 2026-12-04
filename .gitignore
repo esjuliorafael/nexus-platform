@@ -68,3 +68,6 @@ rancho-las-trojes-raffle-video/
 promo-raffle-2/
 videos/
 
+# Privately provisioned fonts used by API-generated raffle ticket images
+deploy/trojes/private-ticket-fonts/
+

@@ -1,12 +1,13 @@
 @import url('https://api.fontshare.com/v2/css?f[]=cabinet-grotesk@800,900,700&f[]=satoshi@900,700,500,400&display=swap');
+@import '@nexus/design-tokens/storefront.css';
 
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
 
 :root {
-  --font-cabinet: 'Cabinet Grotesk', sans-serif;
-  --font-satoshi: 'Satoshi', sans-serif;
+  --font-cabinet: var(--sf-font-family-display);
+  --font-satoshi: var(--sf-font-family-body);
 
   /* Storefront Geometry System - adapted from Admin, tuned for public commerce */
   --sf-bg-app: #faf8f6;
@@ -26,8 +27,6 @@
   /* Level 1: Main Containers */
   --sf-radius-outer: clamp(2rem, 6vw, 3rem);
   --sf-padding-outer: clamp(1.5rem, 5vw, 2.5rem);
-  --sf-inset-page-mobile: 1.5rem;
-  --sf-inset-page-desktop: 2.5rem;
   --sf-inset-page: var(--sf-inset-page-mobile);
   --sf-max-width-content: 80rem;
 
@@ -48,17 +47,6 @@
 
   /* Autonomous Control Surfaces */
   --sf-radius-control-surface: var(--sf-radius-outer);
-
-  /* Space Tokens - Relational Hierarchy (Base 4) */
-  --sf-space-xs: 0.25rem;  /* 4px */
-  --sf-space-sm: 0.5rem;   /* 8px */
-  --sf-space-base: 0.75rem; /* 12px */
-  --sf-space-md: clamp(1rem, 2vw, 1.5rem);  /* 16px-24px: Module (Icon -> Text) */
-  --sf-space-lg: clamp(1.5rem, 4vw, 2.5rem); /* 24px-40px: Boundary (Group -> Group) */
-  --sf-space-field-group: calc(var(--sf-space-base) + var(--sf-space-sm));
-  --sf-space-xl: calc(var(--sf-space-lg) * 2);
-  --sf-space-2xl: calc(var(--sf-space-lg) * 3);
-  --sf-space-3xl: calc(var(--sf-space-lg) * 4);
 
   /* Modal Widths */
   --sf-width-modal-compact: 28rem;
@@ -115,7 +103,6 @@
   /* Internal Icon Sizes - For Lucide icons inside containers */
   --sf-size-inner-icon-section: 1.5rem;     /* 24px */
   --sf-size-inner-icon-card: 1.25rem;       /* 20px */
-  --sf-size-inner-icon-badge: var(--sf-space-base);
   --sf-size-video-skip-icon: 1.875rem; /* 30px */
   --sf-text-video-skip-count: 0.625rem; /* 10px */
 
@@ -123,18 +110,6 @@
   --sf-size-stage-container-compact: clamp(4.5rem, 6vw, 5.5rem);
   --sf-size-stage-icon: clamp(2.5rem, 4vw, 3.25rem);
   --sf-size-stage-icon-compact: clamp(1.75rem, 3vw, 2.25rem);
-
-  /* Typography Scale - Modular Scale (Major Third 1.25x) */
-  --sf-text-hero:      clamp(1.875rem, 5vw,  2.5rem);    /* 30px -> 40px */
-  --sf-text-campaign-offer: clamp(4rem, 5vw, 4.5rem);   /* 64px -> 72px */
-  --sf-text-display:   clamp(1.5rem,   4vw,  2rem);       /* 24px -> 32px */
-  --sf-text-h1:        clamp(1.2rem,   2.5vw, 1.5rem);   /* 19px -> 24px */
-  --sf-text-h2:        clamp(1.05rem,  2vw,  1.25rem);   /* 16.8px -> 20px */
-  --sf-text-subtitle:  clamp(0.875rem, 1.1vw, 1rem);    /* 14px -> 16px */
-  --sf-text-body:      clamp(0.9375rem, 1.2vw, 1rem);    /* 15px -> 16px */
-  --sf-text-secondary: clamp(0.8rem,   1vw,  0.875rem);  /* 12.8px -> 14px */
-  --sf-text-label:     clamp(0.6rem,   0.7vw, 0.6875rem);/* 9.6px -> 11px */
-  --sf-text-caption:   clamp(0.55rem,  0.65vw, 0.625rem);
 
   --sf-text-button-section:    clamp(0.875rem, 1.2vw, 1rem);
   --sf-text-button-autonomous: clamp(0.875rem, 1.2vw, 1rem);
@@ -278,8 +253,8 @@
     border: 1px solid rgb(255 255 255 / 0.28);
     border-radius: var(--sf-radius-nested);
     color: var(--sf-campaign-ink);
-    letter-spacing: 0.08em;
-    font-weight: 700;
+    letter-spacing: var(--sf-tracking-label);
+    font-weight: var(--sf-weight-label);
   }
 
   .sf-campaign-promo__dates {
@@ -387,7 +362,9 @@
 
   .sf-campaign-promo__discount strong {
     font-size: var(--sf-text-campaign-offer);
-    font-weight: 900;
+    font-weight: var(--sf-weight-campaign-offer);
+    letter-spacing: var(--sf-tracking-campaign-offer);
+    line-height: var(--sf-line-height-campaign-offer);
   }
 
   .sf-campaign-promo__discount span {
@@ -906,49 +883,52 @@
   .sf-text-hero {
     font-family: var(--font-cabinet);
     font-size: var(--sf-text-hero);
-    font-weight: 900;
-    letter-spacing: -0.05em;
-    line-height: 0.9;
+    font-weight: var(--sf-weight-hero);
+    letter-spacing: var(--sf-tracking-hero);
+    line-height: var(--sf-line-height-hero);
   }
 
   .sf-text-display {
     font-family: var(--font-cabinet);
     font-size: var(--sf-text-display);
-    font-weight: 800;
-    letter-spacing: -0.04em;
-    line-height: 1.0;
+    font-weight: var(--sf-weight-display);
+    letter-spacing: var(--sf-tracking-display);
+    line-height: var(--sf-line-height-display);
   }
 
   .sf-text-h1 {
     font-size: var(--sf-text-h1);
-    font-weight: 700;
-    letter-spacing: -0.02em;
-    line-height: 1.15;
+    font-weight: var(--sf-weight-h1);
+    letter-spacing: var(--sf-tracking-h1);
+    line-height: var(--sf-line-height-h1);
   }
 
   .sf-text-h2 {
     font-size: var(--sf-text-h2);
-    font-weight: 600;
-    letter-spacing: -0.01em;
-    line-height: 1.3;
+    font-weight: var(--sf-weight-h2);
+    letter-spacing: var(--sf-tracking-h2);
+    line-height: var(--sf-line-height-h2);
   }
 
   .sf-text-subtitle {
     font-size: var(--sf-text-subtitle);
-    font-weight: 700;
-    line-height: 1.35;
+    font-weight: var(--sf-weight-subtitle);
+    letter-spacing: var(--sf-tracking-subtitle);
+    line-height: var(--sf-line-height-subtitle);
   }
 
   .sf-text-body {
     font-size: var(--sf-text-body);
-    font-weight: 400;
-    line-height: 1.6;
+    font-weight: var(--sf-weight-body);
+    letter-spacing: var(--sf-tracking-body);
+    line-height: var(--sf-line-height-body);
   }
 
   .sf-text-secondary {
     font-size: var(--sf-text-secondary);
-    font-weight: 500;
-    line-height: 1.5;
+    font-weight: var(--sf-weight-secondary);
+    letter-spacing: var(--sf-tracking-secondary);
+    line-height: var(--sf-line-height-secondary);
   }
 
   .sf-text-secondary-strong {
@@ -959,17 +939,17 @@
 
   .sf-text-label {
     font-size: var(--sf-text-label);
-    font-weight: 700;
-    line-height: 1.4;
-    letter-spacing: 0.08em;
+    font-weight: var(--sf-weight-label);
+    line-height: var(--sf-line-height-label);
+    letter-spacing: var(--sf-tracking-label);
     text-transform: uppercase;
   }
 
   .sf-text-caption {
     font-size: var(--sf-text-caption);
     font-weight: 800;
-    line-height: 1;
-    letter-spacing: 0.1em;
+    line-height: var(--sf-line-height-caption);
+    letter-spacing: var(--sf-tracking-caption);
     text-transform: uppercase;
   }
 

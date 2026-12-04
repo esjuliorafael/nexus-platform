@@ -11,3 +11,4 @@ dist
 **/.env
 *.log
 rancho-las-trojes-video
+deploy/trojes/private-ticket-fonts

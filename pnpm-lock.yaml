@@ -87,6 +87,9 @@ importers:
       '@nexus/db':
         specifier: workspace:*
         version: link:../../packages/db
+      '@nexus/design-tokens':
+        specifier: workspace:*
+        version: link:../../packages/design-tokens
       '@nexus/types':
         specifier: workspace:*
         version: link:../../packages/types
@@ -191,6 +194,9 @@ importers:
       '@mercadopago/sdk-react':
         specifier: ^1.0.7
         version: 1.0.7(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+      '@nexus/design-tokens':
+        specifier: workspace:*
+        version: link:../../packages/design-tokens
       '@radix-ui/react-slot':
         specifier: ^1.2.4
         version: 1.2.4(@types/react@18.3.28)(react@18.3.1)
@@ -274,6 +280,8 @@ importers:
       typescript:
         specifier: ^5.4.5
         version: 5.8.3
+
+  packages/design-tokens: {}
 
   packages/types:
     devDependencies:
