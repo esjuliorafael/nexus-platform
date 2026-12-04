@@ -24,6 +24,7 @@ model Setting {
 // Raffle Specific Models
 model Raffle {
   id                     Int                         @id @default(autoincrement())
+  editionNumber          Int?                        @unique @map("edition_number")
   title                  String                      @map("title")
   description            String?                     @map("description")
   shortDescription       String?                     @map("short_description")
@@ -77,6 +78,13 @@ model Raffle {
   @@index([featured, featuredOrder])
   @@index([resultPublishedAt])
   @@map("raffles")
+}
+
+model RaffleEditionSequence {
+  id           Int @id @default(1)
+  lastAssigned Int @default(0) @map("last_assigned")
+
+  @@map("raffle_edition_sequence")
 }
 
 model RaffleResultEvent {

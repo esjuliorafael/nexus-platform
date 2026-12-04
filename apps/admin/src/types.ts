@@ -739,6 +739,7 @@ export interface SalesOverview {
 
 export interface Raffle {
   id: string;
+  editionNumber?: number | null;
   title: string;
   description: string;
   shortDescription?: string | null;

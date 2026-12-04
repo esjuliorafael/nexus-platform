@@ -1294,6 +1294,8 @@ export const apiRaffles = {
     return res.data.map((item: any) => ({
       ...item,
       id: item.id.toString(),
+      editionNumber:
+        item.editionNumber == null ? null : Number(item.editionNumber),
       ticketPrice: parseFloat(item.ticketPrice),
       published: item.published !== false,
       featured: item.featured === true,

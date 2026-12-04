@@ -1666,6 +1666,7 @@ export const whatsappWorker = new Worker<WhatsappJobData>(
             data: {
               status: participationTicketStatus,
               raffleName: sales[0].raffle.title,
+              editionNumber: sales[0].raffle.editionNumber,
               drawDate: sales[0].raffle.drawDate
                 ? formatParticipationTicketDateTime(sales[0].raffle.drawDate, true)
                 : "Fecha por confirmar",

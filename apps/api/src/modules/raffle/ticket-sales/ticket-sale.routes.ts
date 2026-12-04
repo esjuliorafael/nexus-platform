@@ -82,7 +82,7 @@ export async function ticketSaleRoutes(server: FastifyInstance) {
     const [raffle, brandLogo] = await Promise.all([
       rafflePrisma.raffle.findUnique({
         where: { id: participation.raffleId },
-        select: { drawDate: true },
+        select: { drawDate: true, editionNumber: true },
       }),
       storePrisma.setting.findUnique({
         where: { key: "branding_logo_url" },
@@ -126,6 +126,7 @@ export async function ticketSaleRoutes(server: FastifyInstance) {
       {
         status: "CONFIRMED",
         raffleName: participation.raffleTitle,
+        editionNumber: raffle.editionNumber,
         drawDate: raffle.drawDate
           ? formatParticipationTicketDateTime(raffle.drawDate, true)
           : "Fecha por confirmar",
@@ -148,7 +149,8 @@ export async function ticketSaleRoutes(server: FastifyInstance) {
       .filter(Boolean)
       .join("-");
     const extraCount = Math.max(0, ticketNumbers.length - 4);
-    const fileName = `ticket-participacion-rifa-${participation.raffleId}-${ticketLabel}${extraCount ? `-mas-${extraCount}` : ""}.jpg`;
+    const raffleLabel = raffle.editionNumber ?? "sin-numero";
+    const fileName = `ticket-participacion-rifa-${raffleLabel}-${ticketLabel}${extraCount ? `-mas-${extraCount}` : ""}.jpg`;
 
     return reply
       .header("Content-Type", "image/jpeg")

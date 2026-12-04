@@ -3,6 +3,7 @@ import test from "node:test";
 import sharp from "sharp";
 import {
   formatParticipationTicketDateTime,
+  formatParticipationTicketRaffleLabel,
   getParticipationTicketCleanupJobId,
   getParticipationTicketStatusForTemplate,
   getParticipationTicketStorageKey,
@@ -18,6 +19,12 @@ test("formats ticket dates in the tenant's Mexico City timezone", () => {
     formatParticipationTicketDateTime(new Date("2026-11-16T14:44:27.406Z")),
     "16 nov 8:44 a.m.",
   );
+});
+
+test("formats the public raffle edition on participation tickets", () => {
+  assert.equal(formatParticipationTicketRaffleLabel(5), "RIFA N.º 5");
+  assert.equal(formatParticipationTicketRaffleLabel(null), "RIFA");
+  assert.equal(formatParticipationTicketRaffleLabel(0), "RIFA");
 });
 
 const baseTicket = {

@@ -36,6 +36,7 @@ export function getParticipationTicketStatusForTemplate(
 export type ParticipationTicketData = {
   status: ParticipationTicketStatus;
   raffleName: string;
+  editionNumber?: number | null;
   drawDate: string;
   participantName: string;
   eventDate: string;
@@ -125,6 +126,14 @@ function formatCount(value: number) {
   return `${value} ${value === 1 ? "número" : "números"}`;
 }
 
+export function formatParticipationTicketRaffleLabel(
+  editionNumber?: number | null,
+) {
+  return Number.isInteger(editionNumber) && Number(editionNumber) > 0
+    ? `RIFA N.º ${editionNumber}`
+    : "RIFA";
+}
+
 function buildTicketSvg(data: ParticipationTicketData) {
   const theme =
     data.status === "RESERVED"
@@ -209,7 +218,7 @@ function buildTicketSvg(data: ParticipationTicketData) {
     `<rect x="${statusPillX}" y="24" width="${statusPillWidth}" height="24" rx="12" fill="${theme.soft}" stroke="#ffffff33" stroke-width="1"/>`,
     `<svg x="${statusPillX + 12}" y="30" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="${theme.accent}" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">${statusIcon}</svg>`,
     svgText(statusLabel, statusPillX + 30, 40, { size: 10, weight: 700, fill: theme.accent, letterSpacing: 0.8 }),
-    svgText("RIFA", bodyX, 108, { size: 10, weight: 700, fill: "#ffffffa8", letterSpacing: 2 }),
+    svgText(formatParticipationTicketRaffleLabel(data.editionNumber), bodyX, 108, { size: 10, weight: 700, fill: "#ffffffa8", letterSpacing: 2 }),
     ...titleLines.map((line, index) => svgText(line, bodyX, headerTitleY + index * 26, { size: 24, weight: 700, fill: "#ffffff", max: 100, lineHeight: 26 })),
     `<svg x="24" y="${drawIconY}" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#ffffffd0" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5.5 6.5h13a1.5 1.5 0 0 1 1.5 1.5v10a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 18V8a1.5 1.5 0 0 1 1.5-1.5Z"/><path d="M8 4v5M16 4v5M4 10.5h16M8 14h2M14 14h2M8 17h2"/></svg>`,
     ...drawLabelLines.map((line, index) => svgText(line, 48, drawY + index * 14, { size: 12, fill: "#ffffffd0", max: 19, lineHeight: 14 })),

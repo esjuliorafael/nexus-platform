@@ -1,4 +1,5 @@
 import {
+  Prisma,
   PrismaClient,
   RaffleStatus,
   RaffleDistribution,
@@ -11,6 +12,15 @@ import {
   ensureRaffleWhatsappHeader,
   releaseRaffleWhatsappHeader,
 } from "./raffle-whatsapp-media.service";
+
+async function allocateRaffleEditionNumber(tx: Prisma.TransactionClient) {
+  const sequence = await tx.raffleEditionSequence.upsert({
+    where: { id: 1 },
+    create: { id: 1, lastAssigned: 1 },
+    update: { lastAssigned: { increment: 1 } },
+  });
+  return sequence.lastAssigned;
+}
 
 export const raffleService = {
   async getAllActive(prisma: PrismaClient, options?: { catalogOnly?: boolean }) {
@@ -248,9 +258,14 @@ export const raffleService = {
     }
     if (raffleData.winningNumber) raffleData.resultPublishedAt = new Date();
     const created = await prisma.$transaction(async (tx) => {
+      const editionNumber =
+        raffleData.published === false
+          ? null
+          : await allocateRaffleEditionNumber(tx);
       const raffle = await tx.raffle.create({
         data: {
           ...raffleData,
+          editionNumber,
           earlyAccessCodeHash,
           sharedParticipationActivatedAt,
           ticketPrice: raffleData.ticketPrice.toString(), // Prisma Decimal
@@ -459,10 +474,20 @@ export const raffleService = {
     );
 
     const updated = await prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM raffles WHERE id = ${id} FOR UPDATE`;
+      const currentEdition = await tx.raffle.findUnique({
+        where: { id },
+        select: { editionNumber: true },
+      });
+      const editionNumber =
+        updateData.published === true && currentEdition?.editionNumber == null
+          ? await allocateRaffleEditionNumber(tx)
+          : undefined;
       const raffle = await tx.raffle.update({
         where: { id },
         data: {
           ...updateData,
+          ...(editionNumber !== undefined ? { editionNumber } : {}),
           ...(gallery !== undefined
             ? {
                 gallery: {

@@ -191,7 +191,11 @@ export const RaffleCard: React.FC<RaffleCardProps> = ({
         </div>
 
         <div className="flex min-w-0 flex-1 flex-col" style={{ gap: "var(--space-xs)" }}>
-          <span className="text-label uppercase tracking-[0.15em] text-text-muted">Rifa #{raffle.id}</span>
+          <span className="text-label uppercase tracking-[0.15em] text-text-muted">
+            {raffle.editionNumber
+              ? `Rifa N.º ${raffle.editionNumber}`
+              : "Número pendiente de asignar"}
+          </span>
           <button type="button" onClick={onOpen} className="text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500">
             <h3 className="line-clamp-2 text-h2 font-bold text-text-main transition-colors hover:text-brand-600">{raffle.title}</h3>
           </button>
