@@ -47,6 +47,8 @@ const formatDateTime = (value: string) =>
     minute: "2-digit",
   });
 
+const MAX_DESCRIPTIVE_TICKET_FILENAME_LENGTH = 180;
+
 const metadataIconStyle = {
   width: "var(--size-inner-icon-metadata)",
   height: "var(--size-inner-icon-metadata)",
@@ -404,13 +406,22 @@ export const RaffleParticipationDetailView: React.FC<RaffleParticipationDetailVi
     try {
       const blob = await apiRaffleParticipations.downloadTicket(detail.id);
       const url = window.URL.createObjectURL(blob);
-      const ticketLabel = detail.ticketNumbers
-        .slice(0, 4)
+      const participantSlug = detail.customerName
+        .normalize("NFD")
+        .replace(/[\u0300-\u036f]/g, "")
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, "-")
+        .replace(/^-|-$/g, "") || "participante";
+      const compactParticipantSlug = participantSlug.slice(0, 48).replace(/-+$/g, "") || "participante";
+      const ticketNumbers = detail.ticketNumbers
         .map((number) => String(number).replace(/\D/g, ""))
-        .filter(Boolean)
-        .join("-");
-      const extraCount = Math.max(0, detail.ticketNumbers.length - 4);
-      const fileName = `ticket-participacion-rifa-${detail.raffleId}-${ticketLabel || "participacion"}${extraCount ? `-mas-${extraCount}` : ""}.jpg`;
+        .filter(Boolean);
+      const descriptiveFileName = ticketNumbers.length
+        ? `ticket-participacion-rifa-${detail.raffleId}-${participantSlug}-${ticketNumbers.join("-")}.jpg`
+        : "";
+      const fileName = descriptiveFileName.length > 0 && descriptiveFileName.length <= MAX_DESCRIPTIVE_TICKET_FILENAME_LENGTH
+        ? descriptiveFileName
+        : `ticket-participacion-rifa-${detail.raffleId}-${compactParticipantSlug}-id-${detail.id}.jpg`;
       const link = document.createElement("a");
       link.href = url;
       link.download = fileName;
