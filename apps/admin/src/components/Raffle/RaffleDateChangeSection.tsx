@@ -7,6 +7,7 @@ import { NexusCardButton, NexusSectionButton } from "../ui/NexusButton";
 import { NexusConfirmModal } from "../ui/NexusConfirmModal";
 import { NexusSectionCard } from "../ui/NexusCard";
 import { NexusSection } from "../ui/NexusSection";
+import { RaffleCommunicationTestButton } from "./RaffleCommunicationTestButton";
 
 interface Props {
   raffle: Raffle;
@@ -152,12 +153,18 @@ export const RaffleDateChangeSection: React.FC<Props> = ({
           </div>
         }
         actions={
-          canSendMessages && campaign?.status !== "CLOSED" ? (
+          canSendMessages ? (
             <div
-              className="grid w-full grid-cols-3 md:flex md:w-auto"
+              className="grid w-full grid-cols-2 md:flex md:w-auto md:flex-wrap md:justify-end"
               style={{ gap: "var(--space-sm)" }}
             >
-              {campaign && (
+              <RaffleCommunicationTestButton
+                raffleId={raffle.id}
+                kind="DATE_CHANGE"
+                showToast={showToast}
+                disabled={!overview?.templateConfigured || !overview?.drawDate}
+              />
+              {campaign?.status !== "CLOSED" && campaign && (
                 <NexusCardButton
                   type="button"
                   variant="secondary"
@@ -168,32 +175,36 @@ export const RaffleDateChangeSection: React.FC<Props> = ({
                   Cerrar seguimiento
                 </NexusCardButton>
               )}
-              <NexusCardButton
-                type="button"
-                variant="secondary"
-                icon={Clock3}
-                className="w-full md:w-auto"
-                onClick={() => setScheduleOpen(true)}
-                disabled={submitting || !overview?.templateConfigured}
-              >
-                <span className="md:hidden">Prog.</span>
-                <span className="hidden md:inline">Programar</span>
-              </NexusCardButton>
-              <NexusCardButton
-                type="button"
-                variant="brand"
-                icon={Send}
-                className="col-span-2 w-full md:col-auto md:w-auto"
-                onClick={() => setConfirmOpen(true)}
-                disabled={
-                  submitting ||
-                  !overview?.templateConfigured ||
-                  !overview?.totalRecipients ||
-                  Boolean(campaign)
-                }
-              >
-                Enviar
-              </NexusCardButton>
+              {campaign?.status !== "CLOSED" && (
+                <NexusCardButton
+                  type="button"
+                  variant="secondary"
+                  icon={Clock3}
+                  className="w-full md:w-auto"
+                  onClick={() => setScheduleOpen(true)}
+                  disabled={submitting || !overview?.templateConfigured}
+                >
+                  <span className="md:hidden">Prog.</span>
+                  <span className="hidden md:inline">Programar</span>
+                </NexusCardButton>
+              )}
+              {campaign?.status !== "CLOSED" && (
+                <NexusCardButton
+                  type="button"
+                  variant="brand"
+                  icon={Send}
+                  className="col-span-2 w-full md:col-auto md:w-auto"
+                  onClick={() => setConfirmOpen(true)}
+                  disabled={
+                    submitting ||
+                    !overview?.templateConfigured ||
+                    !overview?.totalRecipients ||
+                    Boolean(campaign)
+                  }
+                >
+                  Enviar
+                </NexusCardButton>
+              )}
             </div>
           ) : undefined
         }

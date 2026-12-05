@@ -1330,6 +1330,14 @@ export interface RaffleInvitationOverview {
   campaigns: RaffleInvitationCampaign[];
 }
 
+export interface RaffleCommunicationTestTarget {
+  available: boolean;
+  displayName: string | null;
+  maskedPhone: string | null;
+  marketingConsentGranted: boolean;
+  reason?: string;
+}
+
 export interface ChannelReadiness {
   ready: boolean;
 }

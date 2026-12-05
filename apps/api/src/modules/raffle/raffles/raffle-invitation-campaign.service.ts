@@ -247,6 +247,92 @@ async function campaignView(
 }
 
 export const raffleInvitationCampaignService = {
+  async buildTestMessage(
+    rafflePrisma: RafflePrismaClient,
+    storePrisma: StorePrismaClient,
+    raffleId: number,
+    displayName: string,
+  ) {
+    const [raffle, templateData] = await Promise.all([
+      rafflePrisma.raffle.findUnique({
+        where: { id: raffleId },
+        select: {
+          id: true,
+          title: true,
+          shortDescription: true,
+          additionalInfo: true,
+          ticketPrice: true,
+          participationStartsAt: true,
+          image: true,
+          imageType: true,
+          imagePoster: true,
+          whatsappHeaderUrl: true,
+        },
+      }),
+      resolveTemplate(storePrisma),
+    ]);
+    if (!raffle) throw new Error("RAFFLE_NOT_FOUND");
+
+    const template = templateData.template;
+    const supportsAdditionalInfo = /{{raffle_extra}}/i.test(
+      templateData.activeTemplate,
+    );
+    if (
+      /{{raffle_description}}/i.test(templateData.activeTemplate) &&
+      !raffle.shortDescription?.trim()
+    ) {
+      throw new Error("RAFFLE_INVITATION_DESCRIPTION_MISSING");
+    }
+
+    const coverSource =
+      raffle.imageType === "VIDEO"
+        ? raffle.imagePoster || raffle.image
+        : raffle.image;
+    let mediaHeaderUrl = raffle.whatsappHeaderUrl;
+    if (!mediaHeaderUrl) {
+      try {
+        mediaHeaderUrl = await ensureRaffleWhatsappHeader(
+          raffleId,
+          coverSource,
+        );
+        if (mediaHeaderUrl) {
+          await rafflePrisma.raffle.update({
+            where: { id: raffleId },
+            data: { whatsappHeaderUrl: mediaHeaderUrl },
+          });
+        }
+      } catch (error) {
+        console.warn(
+          `No se pudo preparar la portada de WhatsApp para la rifa ${raffleId}:`,
+          error,
+        );
+      }
+    }
+    return {
+      communicationType: "RAFFLE_INVITATION" as const,
+      templateName: "raffle_invitation",
+      sourceContent: template,
+      principalSourceContent: template,
+      mediaHeaderUrl: mediaHeaderUrl || undefined,
+      requiresMarketingConsent: true,
+      values: {
+        customer_name: `PRUEBA - ${displayName}`,
+        raffle_name: raffle.title,
+        raffle_description: buildInvitationDescription(
+          raffle.shortDescription,
+          raffle.additionalInfo,
+          supportsAdditionalInfo,
+        ),
+        raffle_extra: supportsAdditionalInfo
+          ? buildInvitationAdditionalInfo(raffle.additionalInfo)
+          : "",
+        opening_date: formatOpeningDate(raffle.participationStartsAt),
+        ticket_price: formatPrice(raffle.ticketPrice),
+        raffle_url: storefrontRaffleUrl(raffleId),
+      },
+    };
+  },
+
   async getOverview(
     rafflePrisma: RafflePrismaClient,
     storePrisma: StorePrismaClient,

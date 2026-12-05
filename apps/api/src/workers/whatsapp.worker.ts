@@ -11,6 +11,7 @@ import type { OrderKind } from "../services/evolution/channel.resolver";
 import { queueName } from "../queues/queue-name";
 import { whatsappQueue } from "../queues/whatsapp.queue";
 import { formatRaffleTicketList } from "../utils/raffle-ticket-list";
+import { customerPhoneCandidates } from "../utils/customer-phone";
 import { refreshRaffleResultCampaign } from "../modules/raffle/raffles/raffle-result-communication.service";
 import {
   raffleDrawReminderService,
@@ -203,6 +204,57 @@ export const whatsappWorker = new Worker<WhatsappJobData>(
     const kapsoEnabled = isKapsoTenantDeliveryEnabled(
       getSetting("whatsapp_kapso_delivery_enabled"),
     );
+
+    if (data.kind === "raffle-communication-test") {
+      if (data.requiresMarketingConsent) {
+        const preference =
+          await storePrisma.whatsappMarketingPreference.findFirst({
+            where: {
+              phone: { in: customerPhoneCandidates(data.recipientPhone) },
+            },
+            select: { status: true },
+          });
+        if (preference?.status !== "GRANTED") {
+          throw new Error(
+            "El número del superadmin ya no tiene consentimiento para recibir promociones.",
+          );
+        }
+      }
+
+      const raffleChannel = resolvedWhatsappChannels.find(
+        (channel) =>
+          channel.purpose.toUpperCase() === "RAFFLES" && channel.active,
+      );
+      const renderedText = renderTemplate(data.sourceContent, data.values);
+      const principalRenderedText = renderTemplate(
+        data.principalSourceContent,
+        data.values,
+      );
+      const sent = await sendBusinessWhatsappNotification({
+        preferredChannel: forcePrincipal ? null : raffleChannel,
+        principal: principalWhatsapp,
+        scope: "RAFFLES",
+        type: data.communicationType,
+        sourceContent: data.sourceContent,
+        principalSourceContent: data.principalSourceContent,
+        recipientPhone: data.recipientPhone,
+        renderedText,
+        principalRenderedText,
+        values: data.values,
+        mediaHeaderUrl: data.mediaHeaderUrl,
+        templateName: data.templateName,
+        jobId: String(job.id ?? ""),
+        attempt: job.attemptsMade + 1,
+        forceProvider,
+        kapsoEnabled,
+      });
+      if (!sent) {
+        throw new Error(
+          "No hay un canal de WhatsApp disponible para enviar la prueba.",
+        );
+      }
+      return;
+    }
 
     if (data.kind === "raffle-participation-link-manual") {
       const raffleChannel = resolvedWhatsappChannels.find(

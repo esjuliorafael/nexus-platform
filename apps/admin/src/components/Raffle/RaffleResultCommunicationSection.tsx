@@ -29,6 +29,7 @@ import { NexusInlineNotice } from "../ui/NexusInlineNotice";
 import { NexusInput, NexusSelect, NexusTextarea } from "../ui/NexusInputs";
 import { NexusModal, NexusModalActions } from "../ui/NexusModal";
 import { NexusSection } from "../ui/NexusSection";
+import { RaffleCommunicationTestButton } from "./RaffleCommunicationTestButton";
 
 interface Props {
   raffle: Raffle;
@@ -421,65 +422,73 @@ export const RaffleResultCommunicationSection: React.FC<Props> = ({
                 </div>
               }
               actions={
-                canSendMessages && !drawReminder.campaign ? (
+                canSendMessages ? (
                   <div
-                    className="grid w-full grid-cols-3 md:flex md:w-auto"
+                    className="grid w-full grid-cols-2 md:flex md:w-auto md:flex-wrap md:justify-end"
                     style={{ gap: "var(--space-sm)" }}
                   >
-                    <NexusCardButton
-                      type="button"
-                      variant="secondary"
-                      icon={Clock3}
-                      className="w-full md:w-auto"
-                      aria-label="Programar aviso"
-                      title="Programar aviso"
-                      disabled={
-                        isSubmitting || !drawReminder.templateConfigured
-                      }
-                      onClick={openScheduleModal}
-                    >
-                      <span className="md:hidden">Prog.</span>
-                      <span className="hidden md:inline">Programar</span>
-                    </NexusCardButton>
-                    <NexusCardButton
-                      type="button"
-                      variant="brand"
-                      icon={Send}
-                      className="col-span-2 w-full md:col-auto md:w-auto"
-                      disabled={
-                        isSubmitting ||
-                        !drawReminder.templateConfigured ||
-                        drawReminder.totalRecipients === 0
-                      }
-                      onClick={() => setPendingDrawReminder(true)}
-                    >
-                      Enviar
-                    </NexusCardButton>
-                  </div>
-                ) : canSendMessages && drawReminderScheduled ? (
-                  <div
-                    className="grid w-full grid-cols-3 md:flex md:w-auto"
-                    style={{ gap: "var(--space-sm)" }}
-                  >
-                    <NexusCardButton
-                      type="button"
-                      variant="secondary"
-                      className="w-full md:w-auto"
-                      disabled={isSubmitting}
-                      onClick={() => setPendingScheduleCancellation(true)}
-                    >
-                      Cancelar
-                    </NexusCardButton>
-                    <NexusCardButton
-                      type="button"
-                      variant="brand"
-                      icon={Clock3}
-                      className="col-span-2 w-full md:col-auto md:w-auto"
-                      disabled={isSubmitting}
-                      onClick={openScheduleModal}
-                    >
-                      Reprogramar
-                    </NexusCardButton>
+                    <RaffleCommunicationTestButton
+                      raffleId={raffle.id}
+                      kind="DRAW_REMINDER"
+                      showToast={showToast}
+                      disabled={!drawReminder.templateConfigured}
+                    />
+                    {!drawReminder.campaign && (
+                      <>
+                        <NexusCardButton
+                          type="button"
+                          variant="secondary"
+                          icon={Clock3}
+                          className="w-full md:w-auto"
+                          aria-label="Programar aviso"
+                          title="Programar aviso"
+                          disabled={
+                            isSubmitting || !drawReminder.templateConfigured
+                          }
+                          onClick={openScheduleModal}
+                        >
+                          <span className="md:hidden">Prog.</span>
+                          <span className="hidden md:inline">Programar</span>
+                        </NexusCardButton>
+                        <NexusCardButton
+                          type="button"
+                          variant="brand"
+                          icon={Send}
+                          className="col-span-2 w-full md:col-auto md:w-auto"
+                          disabled={
+                            isSubmitting ||
+                            !drawReminder.templateConfigured ||
+                            drawReminder.totalRecipients === 0
+                          }
+                          onClick={() => setPendingDrawReminder(true)}
+                        >
+                          Enviar
+                        </NexusCardButton>
+                      </>
+                    )}
+                    {drawReminderScheduled && (
+                      <>
+                        <NexusCardButton
+                          type="button"
+                          variant="secondary"
+                          className="w-full md:w-auto"
+                          disabled={isSubmitting}
+                          onClick={() => setPendingScheduleCancellation(true)}
+                        >
+                          Cancelar
+                        </NexusCardButton>
+                        <NexusCardButton
+                          type="button"
+                          variant="brand"
+                          icon={Clock3}
+                          className="col-span-2 w-full md:col-auto md:w-auto"
+                          disabled={isSubmitting}
+                          onClick={openScheduleModal}
+                        >
+                          Reprogramar
+                        </NexusCardButton>
+                      </>
+                    )}
                   </div>
                 ) : undefined
               }

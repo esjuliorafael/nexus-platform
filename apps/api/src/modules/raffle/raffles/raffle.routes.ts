@@ -45,6 +45,10 @@ import { raffleResultCommunicationService } from "./raffle-result-communication.
 import { raffleDrawReminderService } from "./raffle-draw-reminder.service";
 import { raffleInvitationCampaignService } from "./raffle-invitation-campaign.service";
 import { raffleParticipantCouponService } from "./raffle-participant-coupon.service";
+import {
+  raffleCommunicationTestService,
+  type RaffleCommunicationTestKind,
+} from "./raffle-communication-test.service";
 import { getRaffleParticipationAccess } from "../ticket-sales/raffle-participation-access.service";
 import {
   createParticipationLookupAccess,
@@ -193,6 +197,15 @@ const raffleParticipantCouponCampaignBodySchema = z.object({
   instructions: z.string().trim().max(240).optional(),
 });
 
+const raffleCommunicationTestParamsSchema = raffleResultParamsSchema.extend({
+  kind: z.enum([
+    "DRAW_REMINDER",
+    "DATE_CHANGE",
+    "RAFFLE_INVITATION",
+    "PARTICIPANT_COUPON",
+  ]),
+});
+
 const rafflePrizeFulfillmentParamsSchema = z.object({
   id: z.coerce.number().int().positive(),
   prizeId: z.coerce.number().int().positive(),
@@ -247,6 +260,139 @@ export async function raffleRoutes(server: FastifyInstance) {
   server.get("/results/recent", async () => {
     return raffleService.getRecentResults(getPrisma());
   });
+
+  server.get(
+    "/admin/:id/communication-test-target",
+    { preHandler: [server.authenticate] },
+    async (request, reply) => {
+      try {
+        const actor = await requireAdminActor(server, request, reply);
+        if (!actor) return;
+        const { id } = raffleResultParamsSchema.parse(request.params);
+        const exists = await getPrisma().raffle.findUnique({
+          where: { id },
+          select: { id: true },
+        });
+        if (!exists)
+          return reply.status(404).send({ message: "La rifa no existe." });
+        return await raffleCommunicationTestService.getTarget(
+          server.storePrisma,
+        );
+      } catch (error: any) {
+        if (error?.issues) {
+          return reply.status(400).send({
+            message: "Validation error",
+            errors: error.issues,
+          });
+        }
+        throw error;
+      }
+    },
+  );
+
+  server.post(
+    "/admin/:id/communication-test/:kind",
+    { preHandler: [server.authenticate] },
+    async (request, reply) => {
+      try {
+        const actor = await requireAdminActor(server, request, reply);
+        if (!actor) return;
+        const { id, kind } = raffleCommunicationTestParamsSchema.parse(
+          request.params,
+        );
+        const input =
+          kind === "PARTICIPANT_COUPON"
+            ? raffleParticipantCouponCampaignBodySchema.parse(request.body)
+            : {};
+        return await raffleCommunicationTestService.enqueue(
+          getPrisma(),
+          server.storePrisma,
+          id,
+          kind as RaffleCommunicationTestKind,
+          input,
+        );
+      } catch (error: any) {
+        if (error?.issues) {
+          return reply.status(400).send({
+            message: "Validation error",
+            errors: error.issues,
+          });
+        }
+        const errors: Record<string, { status: number; message: string }> = {
+          RAFFLE_NOT_FOUND: { status: 404, message: "La rifa no existe." },
+          NO_ACTIVE_SUPERADMIN: {
+            status: 409,
+            message: "No hay un superadmin activo para recibir la prueba.",
+          },
+          MULTIPLE_ACTIVE_SUPERADMINS: {
+            status: 409,
+            message:
+              "Hay más de un superadmin activo; no se enviará la prueba a un destino ambiguo.",
+          },
+          SUPERADMIN_PHONE_MISSING: {
+            status: 409,
+            message: "Agrega un teléfono al perfil del superadmin.",
+          },
+          SUPERADMIN_PHONE_INVALID: {
+            status: 409,
+            message: "El teléfono del superadmin no tiene un formato válido.",
+          },
+          RAFFLE_TEST_MARKETING_CONSENT_REQUIRED: {
+            status: 409,
+            message:
+              "El teléfono del superadmin no tiene consentimiento para recibir promociones por WhatsApp.",
+          },
+          RAFFLE_DRAW_DATE_MISSING: {
+            status: 409,
+            message:
+              "Configura la fecha de la rifa antes de probar este aviso.",
+          },
+          RAFFLE_DRAW_REMINDER_TEMPLATE_MISSING: {
+            status: 409,
+            message:
+              "Configura la plantilla de recordatorio antes de probarla.",
+          },
+          RAFFLE_INVITATION_TEMPLATE_MISSING: {
+            status: 409,
+            message: "Configura la plantilla de invitación antes de probarla.",
+          },
+          RAFFLE_INVITATION_DESCRIPTION_MISSING: {
+            status: 409,
+            message:
+              "Completa la descripción breve de la rifa antes de probarla.",
+          },
+          RAFFLE_PARTICIPANT_COUPON_TEMPLATE_MISSING: {
+            status: 409,
+            message: "Configura la plantilla de cupón antes de probarla.",
+          },
+          RAFFLE_PARTICIPANT_COUPON_NOT_AVAILABLE: {
+            status: 409,
+            message: "El cupón ya no está activo o vigente para esta rifa.",
+          },
+          RAFFLE_PARTICIPANT_COUPON_EXHAUSTED: {
+            status: 409,
+            message: "El cupón ya alcanzó su límite de uso.",
+          },
+          RAFFLE_PARTICIPANT_COUPON_MESSAGE_INVALID: {
+            status: 400,
+            message: "Escribe un mensaje válido de hasta 280 caracteres.",
+          },
+          RAFFLE_PARTICIPANT_COUPON_INSTRUCTIONS_INVALID: {
+            status: 400,
+            message: "Las instrucciones pueden tener hasta 240 caracteres.",
+          },
+        };
+        const mapped = errors[error?.message];
+        if (mapped) {
+          return reply.status(mapped.status).send({
+            message: mapped.message,
+            code: error.message,
+          });
+        }
+        throw error;
+      }
+    },
+  );
 
   server.get("/ticket-availability/events", async (request, reply) => {
     reply.hijack();

@@ -166,6 +166,10 @@ async function isJobStillRelevant(data: WhatsappJobData) {
     return event?.eventType === "PRIVATE_LINK_SEND_REQUESTED";
   }
 
+  if (data.kind === "raffle-communication-test") {
+    return true;
+  }
+
   if (
     data.kind === "store-payment-recovery" ||
     data.kind === "raffle-payment-recovery"

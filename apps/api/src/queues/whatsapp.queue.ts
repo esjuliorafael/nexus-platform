@@ -2,6 +2,7 @@ import { Queue } from "bullmq";
 import IORedis from "ioredis";
 import type { OrderKind } from "../services/evolution/channel.resolver";
 import type { WhatsappProviderKind } from "../services/whatsapp/whatsapp-provider.types";
+import type { CloudTemplateType } from "../services/whatsapp/whatsapp-cloud-template.service";
 import { queueName } from "./queue-name";
 
 const REDIS_URL = process.env.REDIS_URL || "redis://127.0.0.1:6379";
@@ -158,6 +159,23 @@ export type WhatsappJobData = (
       kind: "raffle-participant-coupon";
       campaignRecipientId: string;
       recipientPhone: string;
+    }
+  | {
+      kind: "raffle-communication-test";
+      communicationType: Extract<
+        CloudTemplateType,
+        | "DRAW_REMINDER"
+        | "DATE_CHANGE"
+        | "RAFFLE_INVITATION"
+        | "PARTICIPANT_COUPON"
+      >;
+      recipientPhone: string;
+      sourceContent: string;
+      principalSourceContent: string;
+      values: Record<string, string>;
+      templateName: string;
+      mediaHeaderUrl?: string;
+      requiresMarketingConsent: boolean;
     }
   | {
       kind: "store-payment-recovery";

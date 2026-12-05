@@ -192,6 +192,72 @@ const campaignView = async (
   });
 
 export const raffleParticipantCouponService = {
+  async buildTestMessage(
+    rafflePrisma: RafflePrismaClient,
+    storePrisma: StorePrismaClient,
+    raffleId: number,
+    input: {
+      couponId: number;
+      purpose: RaffleParticipantCouponPurpose;
+      message: string;
+      instructions?: string;
+    },
+    displayName: string,
+  ) {
+    const [raffle, coupon, templates] = await Promise.all([
+      rafflePrisma.raffle.findUnique({
+        where: { id: raffleId },
+        select: { id: true, title: true },
+      }),
+      rafflePrisma.raffleCoupon.findUnique({ where: { id: input.couponId } }),
+      resolveTemplate(storePrisma),
+    ]);
+    if (!raffle) throw new Error("RAFFLE_NOT_FOUND");
+    if (!coupon || (coupon.raffleId !== null && coupon.raffleId !== raffleId)) {
+      throw new Error("RAFFLE_PARTICIPANT_COUPON_NOT_AVAILABLE");
+    }
+
+    const now = new Date();
+    if (
+      !coupon.active ||
+      (coupon.startsAt && coupon.startsAt > now) ||
+      (coupon.expiresAt && coupon.expiresAt <= now)
+    ) {
+      throw new Error("RAFFLE_PARTICIPANT_COUPON_NOT_AVAILABLE");
+    }
+    if (coupon.usageLimit !== null && coupon.usedCount >= coupon.usageLimit) {
+      throw new Error("RAFFLE_PARTICIPANT_COUPON_EXHAUSTED");
+    }
+
+    const message = input.message.trim();
+    const instructions =
+      input.instructions?.trim() || DEFAULT_INSTRUCTIONS(coupon);
+    if (!message || message.length > MAX_MESSAGE_LENGTH) {
+      throw new Error("RAFFLE_PARTICIPANT_COUPON_MESSAGE_INVALID");
+    }
+    if (instructions.length > MAX_INSTRUCTIONS_LENGTH) {
+      throw new Error("RAFFLE_PARTICIPANT_COUPON_INSTRUCTIONS_INVALID");
+    }
+
+    return {
+      communicationType: "PARTICIPANT_COUPON" as const,
+      templateName: "raffle_participant_coupon",
+      sourceContent: templates.templateContent,
+      principalSourceContent: templates.principalTemplateContent,
+      requiresMarketingConsent:
+        input.purpose !== RaffleParticipantCouponPurpose.DATE_CHANGE,
+      values: {
+        customer_name: `PRUEBA - ${displayName}`,
+        raffle_name: raffle.title,
+        message,
+        coupon_amount: formatDiscount(coupon),
+        coupon_code: coupon.code,
+        instructions,
+        coupon_expires_at: formatExpiration(coupon.expiresAt),
+      },
+    };
+  },
+
   async getOverview(
     rafflePrisma: RafflePrismaClient,
     storePrisma: StorePrismaClient,

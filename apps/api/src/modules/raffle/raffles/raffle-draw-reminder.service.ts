@@ -362,6 +362,71 @@ async function resume(
 }
 
 export const raffleDrawReminderService = {
+  async buildTestMessage(
+    rafflePrisma: RafflePrismaClient,
+    storePrisma: StorePrismaClient,
+    raffleId: number,
+    communicationType: "DRAW_REMINDER" | "DATE_CHANGE",
+    displayName: string,
+  ) {
+    const kind =
+      communicationType === "DATE_CHANGE"
+        ? RaffleCommunicationKind.DATE_CHANGE
+        : RaffleCommunicationKind.DRAW_REMINDER;
+    const [raffle, templates] = await Promise.all([
+      rafflePrisma.raffle.findUnique({
+        where: { id: raffleId },
+        include: {
+          prizes: { orderBy: { position: "asc" } },
+          extraOpportunities: true,
+        },
+      }),
+      resolveTemplate(storePrisma, kind),
+    ]);
+    if (!raffle) throw new Error("RAFFLE_NOT_FOUND");
+    if (!raffle.drawDate) throw new Error("RAFFLE_DRAW_DATE_MISSING");
+
+    const prizeList = raffle.prizes
+      .map(
+        (prize) => `${rafflePrizePlaceLabel(prize.position)}: ${prize.title}`,
+      )
+      .join("\n");
+    const winningRule =
+      raffle.prizes
+        .find((prize) => prize.winnerRule?.trim())
+        ?.winnerRule?.trim() ||
+      buildRaffleWinningRuleText(raffle.digits, raffle.prizes);
+    const raffleUrl = `${(
+      process.env.STOREFRONT_HTTPS_URL ||
+      process.env.STOREFRONT_URL ||
+      "http://localhost:3000"
+    ).replace(/\/+$/, "")}/raffles/${raffleId}`;
+
+    return {
+      communicationType,
+      templateName:
+        communicationType === "DATE_CHANGE"
+          ? "raffle_date_change"
+          : "raffle_draw_reminder",
+      sourceContent: templates.templateContent,
+      principalSourceContent: templates.principalTemplateContent,
+      requiresMarketingConsent: false,
+      values: {
+        customer_name: `PRUEBA - ${displayName}`,
+        raffle_name: raffle.title,
+        raffle_date: formatDrawDate(raffle.drawDate),
+        ticket_list: "Boletos de ejemplo (mensaje de prueba)",
+        participation_rule:
+          "Este mensaje de prueba no corresponde a una participación real.",
+        prize_list: prizeList || "Premios configurados en la rifa",
+        winning_rule: winningRule,
+        status_note:
+          "Prueba: el enlace abre la página pública de la rifa; no muestra una participación ni modifica plazos de pago.",
+        participation_url: raffleUrl,
+      },
+    };
+  },
+
   async getOverview(
     rafflePrisma: RafflePrismaClient,
     storePrisma: StorePrismaClient,

@@ -7,6 +7,7 @@ import { NexusCardButton } from "../ui/NexusButton";
 import { NexusConfirmModal } from "../ui/NexusConfirmModal";
 import { NexusSectionCard } from "../ui/NexusCard";
 import { NexusSection } from "../ui/NexusSection";
+import { RaffleCommunicationTestButton } from "./RaffleCommunicationTestButton";
 
 interface Props {
   raffle: Raffle;
@@ -166,7 +167,7 @@ export const RaffleInvitationSection: React.FC<Props> = ({
             actions={
               canSendMessages ? (
                 <div
-                  className="flex w-full items-center md:w-auto"
+                  className="flex w-full flex-col md:w-auto md:flex-row md:flex-wrap md:justify-end"
                   style={{ gap: "var(--space-sm)" }}
                 >
                   {latest?.failedCount > 0 && (
@@ -178,6 +179,11 @@ export const RaffleInvitationSection: React.FC<Props> = ({
                       Reintentar fallidas
                     </NexusCardButton>
                   )}
+                  <RaffleCommunicationTestButton
+                    raffleId={raffle.id}
+                    kind="RAFFLE_INVITATION"
+                    showToast={showToast}
+                  />
                   <NexusCardButton
                     variant="brand"
                     icon={Send}

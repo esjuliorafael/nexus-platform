@@ -38,6 +38,8 @@ import {
   RaffleAudiencePreview,
   RaffleAudienceRules,
   RaffleInvitationOverview,
+  RaffleCommunicationTestTarget,
+  RaffleParticipantCouponPurpose,
   ChannelsOverview,
   HomeSlide,
   StoreHero,
@@ -1373,6 +1375,34 @@ export const apiRaffles = {
         ticketPrice: Number(response.data.raffle.ticketPrice),
       },
     };
+  },
+  getCommunicationTestTarget: async (
+    id: string,
+  ): Promise<RaffleCommunicationTestTarget> => {
+    const response = await api.get(
+      `/raffles/admin/${encodeURIComponent(id)}/communication-test-target`,
+    );
+    return response.data;
+  },
+  sendCommunicationTest: async (
+    id: string,
+    kind:
+      | "DRAW_REMINDER"
+      | "DATE_CHANGE"
+      | "RAFFLE_INVITATION"
+      | "PARTICIPANT_COUPON",
+    data: {
+      couponId?: number;
+      purpose?: RaffleParticipantCouponPurpose;
+      message?: string;
+      instructions?: string;
+    } = {},
+  ) => {
+    const response = await api.post(
+      `/raffles/admin/${encodeURIComponent(id)}/communication-test/${kind}`,
+      data,
+    );
+    return response.data;
   },
   getResultCommunication: async (
     id: string,

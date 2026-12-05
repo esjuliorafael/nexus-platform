@@ -20,6 +20,7 @@ import { NexusModal, NexusModalActions } from "../ui/NexusModal";
 import { NexusSectionCard } from "../ui/NexusCard";
 import { NexusSection } from "../ui/NexusSection";
 import { NexusSelect, NexusTextarea } from "../ui/NexusInputs";
+import { RaffleCommunicationTestButton } from "./RaffleCommunicationTestButton";
 
 interface Props {
   raffle: Raffle;
@@ -140,7 +141,15 @@ export const RaffleParticipantCouponSection: React.FC<Props> = ({
   };
 
   const send = async () => {
-    if (!selectedCoupon || !message.trim() || !usageIsEnough || submitting) return;
+    if (
+      !selectedCoupon ||
+      !message.trim() ||
+      !usageIsEnough ||
+      !eligible ||
+      hasActiveCampaign ||
+      submitting
+    )
+      return;
     try {
       setSubmitting(true);
       await apiRaffles.createParticipantCouponCampaign(raffle.id, {
@@ -250,11 +259,9 @@ export const RaffleParticipantCouponSection: React.FC<Props> = ({
                     className="w-full md:w-auto"
                     disabled={
                       loading ||
-                      marketingEligible === 0 && paidParticipantEligible === 0 ||
                       !overview?.templateConfigured ||
                       !overview?.coupons.length ||
-                      submitting ||
-                      hasActiveCampaign
+                      submitting
                     }
                     onClick={openModal}
                   >
@@ -275,7 +282,8 @@ export const RaffleParticipantCouponSection: React.FC<Props> = ({
           >
             <Info className="mt-0.5 shrink-0" size={18} />
             <p className="text-secondary">
-              La compensación por cambio de fecha puede enviarse a participantes pagados. Las promociones especiales se envían solo a quienes tienen consentimiento para recibir novedades de WhatsApp; se respetan las bajas solicitadas.
+              La compensación por cambio de fecha puede enviarse a participantes
+              pagados. Las promociones especiales se envían solo a quienes tienen consentimiento para recibir novedades de WhatsApp; se respetan las bajas solicitadas.
             </p>
           </div>
 
@@ -293,19 +301,23 @@ export const RaffleParticipantCouponSection: React.FC<Props> = ({
             </div>
           )}
 
-          {!loading && overview && overview.templateConfigured && !overview.coupons.length && (
-            <div
-              className="border border-amber-200 bg-amber-50 text-amber-800"
-              style={{
-                padding: "var(--space-md)",
-                borderRadius: "var(--radius-inner-visual)",
-              }}
-            >
-              <p className="text-secondary">
-                Crea o activa un cupón vigente para esta rifa antes de iniciar una campaña.
-              </p>
-            </div>
-          )}
+          {!loading &&
+            overview &&
+            overview.templateConfigured &&
+            !overview.coupons.length && (
+              <div
+                className="border border-amber-200 bg-amber-50 text-amber-800"
+                style={{
+                  padding: "var(--space-md)",
+                  borderRadius: "var(--radius-inner-visual)",
+                }}
+              >
+                <p className="text-secondary">
+                  Crea o activa un cupón vigente para esta rifa antes de iniciar
+                  una campaña.
+                </p>
+              </div>
+            )}
 
           {latest && (
             <div
@@ -346,7 +358,7 @@ export const RaffleParticipantCouponSection: React.FC<Props> = ({
         icon={TicketPercent}
         size="standard"
         footer={
-          <NexusModalActions className="flex-col-reverse sm:flex-row sm:justify-end">
+          <NexusModalActions className="flex-col-reverse sm:flex-row sm:items-end sm:justify-between">
             <NexusSectionButton
               variant="secondary"
               className="w-full sm:w-auto"
@@ -355,6 +367,25 @@ export const RaffleParticipantCouponSection: React.FC<Props> = ({
             >
               Cancelar
             </NexusSectionButton>
+            <RaffleCommunicationTestButton
+              raffleId={raffle.id}
+              kind="PARTICIPANT_COUPON"
+              showToast={showToast}
+              disabled={
+                submitting ||
+                !overview?.templateConfigured ||
+                !selectedCoupon ||
+                !message.trim()
+              }
+              data={{
+                couponId: selectedCoupon
+                  ? Number(selectedCoupon.id)
+                  : undefined,
+                purpose,
+                message: message.trim(),
+                instructions: instructions.trim() || undefined,
+              }}
+            />
             <NexusSectionButton
               variant="brand"
               icon={Send}
@@ -364,7 +395,9 @@ export const RaffleParticipantCouponSection: React.FC<Props> = ({
                 submitting ||
                 !selectedCoupon ||
                 !message.trim() ||
-                !usageIsEnough
+                !usageIsEnough ||
+                !eligible ||
+                hasActiveCampaign
               }
             >
               Enviar cupón
