@@ -212,7 +212,7 @@ La “{{raffle_name}}” abrirá pronto.
 📅 Apertura pública: {{opening_date}}
 💰 Precio por boleto: \${{ticket_price}} MXN
 
-🔎 Consulta los detalles y conoce los premios desde este enlace:
+🔎 Pulsa el botón Ver detalles para consultar la información de la rifa y conocer sus premios.
 
 {{raffle_url}}`;
 
@@ -226,7 +226,7 @@ La “{{raffle_name}}” ya está abierta. ¡Te invitamos a participar!
 
 💰 Precio por boleto: \${{ticket_price}} MXN
 
-🔎 Conoce los premios y selecciona tus boletos desde este enlace:
+🔎 Pulsa el botón Participar ahora para conocer los premios y seleccionar tus boletos.
 
 {{raffle_url}}`;
 
@@ -243,7 +243,7 @@ Tienes acceso anticipado a la “{{raffle_name}}”.
 
 🔑 Código de acceso anticipado: {{access_code}}
 
-🔎 Abre la rifa desde este enlace, ingresa el código y selecciona tus boletos antes de la apertura pública:
+🔎 Pulsa el botón Ver detalles, ingresa el código de acceso y selecciona tus boletos antes de la apertura pública.
 
 {{raffle_url}}`;
 
@@ -780,7 +780,10 @@ export function getCloudTemplateBodyContent(source: CloudTemplateSource) {
       : isRichInvitation(source.type)
         ? omitOptionalRaffleInvitationAdditionalInfo(source.content)
       : source.content;
-  const content = sourceContent
+  const providerContent = hasRaffleButton(source)
+    ? adaptRaffleInvitationCopyForCloud(sourceContent, source.type)
+    : sourceContent;
+  const content = providerContent
     .trim()
     .replace(
       /\n*Consulta el detalle de tu participaci[\s\S]*?\{\{participation_url\}\}\s*/i,
@@ -822,6 +825,37 @@ export function getCloudTemplateBodyContent(source: CloudTemplateSource) {
       "",
     )
     .trim();
+}
+
+const CLOUD_RAFFLE_INVITATION_BUTTON_COPY: Partial<
+  Record<CloudTemplateType, { directLink: string; button: string }>
+> = {
+  RAFFLE_INVITATION_UPCOMING: {
+    directLink:
+      "🔎 Consulta los detalles y conoce los premios desde este enlace:",
+    button:
+      "🔎 Pulsa el botón Ver detalles para consultar la información de la rifa y conocer sus premios.",
+  },
+  RAFFLE_INVITATION_OPEN: {
+    directLink:
+      "🔎 Conoce los premios y selecciona tus boletos desde este enlace:",
+    button:
+      "🔎 Pulsa el botón Participar ahora para conocer los premios y seleccionar tus boletos.",
+  },
+  RAFFLE_EARLY_ACCESS: {
+    directLink:
+      "🔎 Abre la rifa desde este enlace, ingresa el código y selecciona tus boletos antes de la apertura pública:",
+    button:
+      "🔎 Pulsa el botón Ver detalles, ingresa el código de acceso y selecciona tus boletos antes de la apertura pública.",
+  },
+};
+
+function adaptRaffleInvitationCopyForCloud(
+  content: string,
+  type: CloudTemplateType,
+) {
+  const copy = CLOUD_RAFFLE_INVITATION_BUTTON_COPY[type];
+  return copy ? content.replace(copy.directLink, copy.button) : content;
 }
 
 export function omitOptionalRaffleInvitationAdditionalInfo(content: string) {

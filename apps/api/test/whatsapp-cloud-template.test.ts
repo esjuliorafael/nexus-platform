@@ -245,6 +245,63 @@ test("keeps the three raffle invitation modes semantically distinct", () => {
   assert.equal(getCloudTemplateCategory(earlyAccess.type), "MARKETING");
 });
 
+test("adapts raffle invitation endings to Cloud API buttons", () => {
+  const settings = {
+    whatsapp_global_raffle_invitation_upcoming_simplified:
+      "🔎 Consulta los detalles y conoce los premios desde este enlace:\n\n{{raffle_url}}",
+    whatsapp_global_raffle_invitation_open_simplified:
+      "🔎 Conoce los premios y selecciona tus boletos desde este enlace:\n\n{{raffle_url}}",
+    whatsapp_global_raffle_early_access_simplified:
+      "🔎 Abre la rifa desde este enlace, ingresa el código y selecciona tus boletos antes de la apertura pública:\n\n{{raffle_url}}",
+  };
+  const sources = buildCanonicalCloudTemplateSources(
+    settings,
+    ["RAFFLES"],
+    "SIMPLIFIED",
+  );
+  const expected = {
+    RAFFLE_INVITATION_UPCOMING:
+      "🔎 Pulsa el botón Ver detalles para consultar la información de la rifa y conocer sus premios.",
+    RAFFLE_INVITATION_OPEN:
+      "🔎 Pulsa el botón Participar ahora para conocer los premios y seleccionar tus boletos.",
+    RAFFLE_EARLY_ACCESS:
+      "🔎 Pulsa el botón Ver detalles, ingresa el código de acceso y selecciona tus boletos antes de la apertura pública.",
+  } as const;
+
+  for (const [type, buttonCopy] of Object.entries(expected)) {
+    const source = sources.find((candidate) => candidate.type === type);
+    assert.ok(source);
+    assert.match(source.content, /desde este enlace/);
+    const body = getCloudTemplateBodyContent(source);
+    assert.ok(body.includes(buttonCopy));
+    assert.doesNotMatch(body, /desde este enlace|\{\{raffle_url\}\}/);
+  }
+});
+
+test("defaults Cloud raffle invitation bodies to their matching button copy", () => {
+  const sources = buildCanonicalCloudTemplateSources(
+    {},
+    ["RAFFLES"],
+    "SIMPLIFIED",
+  );
+  const expected = {
+    RAFFLE_INVITATION_UPCOMING:
+      "🔎 Pulsa el botón Ver detalles para consultar la información de la rifa y conocer sus premios.",
+    RAFFLE_INVITATION_OPEN:
+      "🔎 Pulsa el botón Participar ahora para conocer los premios y seleccionar tus boletos.",
+    RAFFLE_EARLY_ACCESS:
+      "🔎 Pulsa el botón Ver detalles, ingresa el código de acceso y selecciona tus boletos antes de la apertura pública.",
+  } as const;
+
+  for (const [type, buttonCopy] of Object.entries(expected)) {
+    const source = sources.find((candidate) => candidate.type === type);
+    assert.ok(source);
+    const body = getCloudTemplateBodyContent(source);
+    assert.ok(body.includes(buttonCopy));
+    assert.doesNotMatch(body, /desde este enlace|\{\{raffle_url\}\}/);
+  }
+});
+
 test("moves the store order URL into its Cloud API button", () => {
   const order = {
     scope: "STORE" as const,
