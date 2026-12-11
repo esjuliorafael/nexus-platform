@@ -1,11 +1,16 @@
 import React from "react";
-import { Megaphone, RefreshCw, Send, UsersRound } from "lucide-react";
+import { KeyRound, Megaphone, RefreshCw, Send, UsersRound } from "lucide-react";
 import { apiRaffles } from "../../api";
-import type { Raffle, RaffleInvitationOverview } from "../../types";
+import type {
+  Raffle,
+  RaffleInvitationCampaign,
+  RaffleInvitationOverview,
+} from "../../types";
 import { NexusCardBadge, NexusSectionBadge } from "../ui/NexusBadge";
 import { NexusCardButton } from "../ui/NexusButton";
 import { NexusConfirmModal } from "../ui/NexusConfirmModal";
 import { NexusSectionCard } from "../ui/NexusCard";
+import { NexusInlineNotice } from "../ui/NexusInlineNotice";
 import { NexusSection } from "../ui/NexusSection";
 import { RaffleCommunicationTestButton } from "./RaffleCommunicationTestButton";
 
@@ -23,6 +28,25 @@ const statusLabel: Record<string, string> = {
   SENT: "Enviada",
   FAILED: "Fallida",
   EMPTY: "Sin destinatarios",
+};
+
+const invitationTypeLabel: Record<
+  Exclude<RaffleInvitationOverview["invitationType"], null>,
+  string
+> = {
+  UPCOMING: "Invitación de próxima apertura",
+  OPEN: "Invitación de rifa abierta",
+  EARLY_ACCESS: "Invitación de acceso anticipado con código",
+};
+
+const campaignInvitationTypeLabel: Record<
+  RaffleInvitationCampaign["invitationType"],
+  string
+> = {
+  LEGACY: "Invitación anterior",
+  UPCOMING: "Próxima apertura",
+  OPEN: "Rifa abierta",
+  EARLY_ACCESS: "Acceso anticipado con código",
 };
 
 export const RaffleInvitationSection: React.FC<Props> = ({
@@ -109,6 +133,14 @@ export const RaffleInvitationSection: React.FC<Props> = ({
 
   const latest = overview?.campaigns[0] || null;
   const eligible = overview?.preview.summary.eligible || 0;
+  const invitationType = overview?.invitationType ?? null;
+  const invitationLabel = invitationType
+    ? invitationTypeLabel[invitationType]
+    : "No disponible en este estado";
+  const requiresCodeReplacement =
+    invitationType === "EARLY_ACCESS" &&
+    raffle.earlyAccessConfigured &&
+    !raffle.earlyAccessCodeAvailable;
   const hasActiveCampaign = Boolean(
     latest && ["QUEUED", "PROCESSING", "PARTIAL"].includes(latest.status),
   );
@@ -122,10 +154,21 @@ export const RaffleInvitationSection: React.FC<Props> = ({
         bare={embedded}
       >
         <div className="flex flex-col" style={{ gap: "var(--space-md)" }}>
+          {requiresCodeReplacement && (
+            <NexusInlineNotice
+              variant="warning"
+              title="Reemplaza el código de acceso anticipado"
+              icon={KeyRound}
+            >
+              El código actual solo está guardado como verificador y no se puede
+              recuperar para incluirlo en la invitación. Asigna uno nuevo en la
+              configuración de la rifa antes de enviar la prueba o la campaña.
+            </NexusInlineNotice>
+          )}
           <NexusSectionCard
             icon={Megaphone}
             title="Promoción de la rifa"
-            subtitle="Envía una invitación a una audiencia autorizada."
+            subtitle={`${invitationLabel}. Se enviará a contactos con consentimiento promocional.`}
             rightContent={
               <div
                 className="flex w-full min-w-0 flex-col md:w-[18rem]"
@@ -183,13 +226,19 @@ export const RaffleInvitationSection: React.FC<Props> = ({
                     raffleId={raffle.id}
                     kind="RAFFLE_INVITATION"
                     showToast={showToast}
+                    disabled={!invitationType || requiresCodeReplacement}
                   />
                   <NexusCardButton
                     variant="brand"
                     icon={Send}
                     className="w-full md:w-auto"
                     disabled={
-                      loading || eligible === 0 || submitting || hasActiveCampaign
+                      loading ||
+                      !invitationType ||
+                      requiresCodeReplacement ||
+                      eligible === 0 ||
+                      submitting ||
+                      hasActiveCampaign
                     }
                     onClick={() => setConfirmOpen(true)}
                   >
@@ -226,7 +275,8 @@ export const RaffleInvitationSection: React.FC<Props> = ({
                   </NexusSectionBadge>
                 </div>
                 <span className="text-secondary text-text-muted">
-                  {latest.sentCount} enviadas · {latest.failedCount} fallidas · {" "}
+                  {campaignInvitationTypeLabel[latest.invitationType]} ·{" "}
+                  {latest.sentCount} enviadas · {latest.failedCount} fallidas ·{" "}
                   {latest.totalRecipients} destinatarios
                 </span>
               </div>
@@ -238,7 +288,7 @@ export const RaffleInvitationSection: React.FC<Props> = ({
       <NexusConfirmModal
         isOpen={confirmOpen}
         title="Enviar invitación"
-        message={`Se congelará una audiencia de ${eligible} destinatario${eligible === 1 ? "" : "s"} y se enviará la invitación a “${raffle.title}”. Los participantes actuales y contactos recientes quedan excluidos.`}
+        message={`Se congelará una audiencia de ${eligible} destinatario${eligible === 1 ? "" : "s"} y se enviará “${invitationLabel}” para “${raffle.title}”. Solo se excluyen contactos que ya recibieron esta misma modalidad de invitación.`}
         confirmLabel="Enviar invitación"
         cancelLabel="Cancelar"
         tone="brand"

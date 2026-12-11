@@ -195,6 +195,56 @@ test("moves the raffle invitation URL into its Cloud API button", () => {
   );
 });
 
+test("keeps the three raffle invitation modes semantically distinct", () => {
+  const sources = buildCanonicalCloudTemplateSources(
+    {},
+    ["RAFFLES"],
+    "SIMPLIFIED",
+  );
+  const upcoming = sources.find(
+    (source) => source.type === "RAFFLE_INVITATION_UPCOMING",
+  );
+  const open = sources.find(
+    (source) => source.type === "RAFFLE_INVITATION_OPEN",
+  );
+  const earlyAccess = sources.find(
+    (source) => source.type === "RAFFLE_EARLY_ACCESS",
+  );
+
+  assert.ok(upcoming);
+  assert.ok(open);
+  assert.ok(earlyAccess);
+
+  for (const source of [upcoming, open, earlyAccess]) {
+    assert.match(source.content, /\{\{customer_name\}\}/);
+    assert.match(source.content, /\{\{raffle_name\}\}/);
+    assert.match(source.content, /\{\{raffle_description\}\}/);
+    assert.match(source.content, /\{\{raffle_extra\}\}/);
+    assert.match(source.content, /\{\{ticket_price\}\}/);
+    assert.match(source.content, /\{\{raffle_url\}\}/);
+    assert.doesNotMatch(getCloudTemplateBodyContent(source), /\{\{raffle_extra\}\}/);
+    assert.doesNotMatch(getCloudTemplateBodyContent(source), /\{\{raffle_url\}\}/);
+  }
+
+  assert.match(upcoming.content, /\{\{opening_date\}\}/);
+  assert.doesNotMatch(upcoming.content, /access_code/);
+  assert.match(earlyAccess.content, /\{\{opening_date\}\}/);
+  assert.match(earlyAccess.content, /\{\{access_code\}\}/);
+  assert.ok(
+    earlyAccess.content.indexOf("{{opening_date}}") <
+      earlyAccess.content.indexOf("{{ticket_price}}"),
+  );
+  assert.ok(
+    upcoming.content.indexOf("{{opening_date}}") <
+      upcoming.content.indexOf("{{ticket_price}}"),
+  );
+  assert.doesNotMatch(earlyAccess.content, /early_access_token|enlace personal/i);
+  assert.doesNotMatch(open.content, /opening_date|access_code/);
+  assert.equal(getCloudTemplateCategory(upcoming.type), "MARKETING");
+  assert.equal(getCloudTemplateCategory(open.type), "MARKETING");
+  assert.equal(getCloudTemplateCategory(earlyAccess.type), "MARKETING");
+});
+
 test("moves the store order URL into its Cloud API button", () => {
   const order = {
     scope: "STORE" as const,
@@ -418,6 +468,27 @@ test("omits optional raffle invitation info when it is empty", () => {
   assert.equal(
     omitOptionalRaffleInvitationAdditionalInfo(withOptionalInfo),
     "¡Hola, {{customer_name}}!\n\nℹ️ {{raffle_description}}\n\n📅 Apertura: {{opening_date}}",
+  );
+});
+
+test("removes the optional extra paragraph from the Meta body", () => {
+  const content = `¡Hola, {{customer_name}}!
+
+ℹ️ {{raffle_description}}
+
+{{raffle_extra}}
+
+📅 Apertura pública: {{opening_date}}
+💰 Precio por boleto: \${{ticket_price}} MXN`;
+
+  assert.equal(
+    getCloudTemplateBodyContent({
+      scope: "RAFFLES",
+      type: "RAFFLE_INVITATION_UPCOMING",
+      variant: "SIMPLIFIED",
+      content,
+    }),
+    "¡Hola, {{customer_name}}!\n\nℹ️ {{raffle_description}}\n\n📅 Apertura pública: {{opening_date}}\n💰 Precio por boleto: ${{ticket_price}} MXN",
   );
 });
 

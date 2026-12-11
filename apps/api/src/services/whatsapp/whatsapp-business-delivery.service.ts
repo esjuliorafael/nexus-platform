@@ -140,7 +140,12 @@ async function resolveActiveTemplateContent(
       ? omitOptionalOrderItemDue(simplifiedContent)
       : simplifiedContent;
   const contentWithoutRaffleExtra =
-    delivery.type === "RAFFLE_INVITATION" &&
+    [
+      "RAFFLE_INVITATION",
+      "RAFFLE_INVITATION_UPCOMING",
+      "RAFFLE_INVITATION_OPEN",
+      "RAFFLE_EARLY_ACCESS",
+    ].includes(delivery.type) &&
     !String(delivery.values.raffle_extra || "").trim()
       ? omitOptionalRaffleInvitationAdditionalInfo(contentWithoutDue)
       : contentWithoutDue;

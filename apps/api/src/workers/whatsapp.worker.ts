@@ -18,6 +18,8 @@ import {
   refreshRaffleDrawReminderCampaign,
 } from "../modules/raffle/raffles/raffle-draw-reminder.service";
 import { refreshRaffleInvitationCampaign } from "../modules/raffle/raffles/raffle-invitation-campaign.service";
+import { getRaffleInvitationTemplateType } from "../modules/raffle/raffles/raffle-invitation.types";
+import { decryptRaffleAccessCode } from "../modules/raffle/raffles/raffle-access-code-crypto";
 import { refreshRaffleParticipantCouponCampaign } from "../modules/raffle/raffles/raffle-participant-coupon.service";
 import { paymentRecoveryService } from "../services/payment-recovery.service";
 import { isKapsoTenantDeliveryEnabled } from "../services/whatsapp/whatsapp-delivery-policy";
@@ -29,6 +31,7 @@ import {
   getCloudTemplateDefaultContent,
   getCloudTemplateSimplifiedDefaultContent,
   getActiveCloudTemplateVariant,
+  omitOptionalRaffleInvitationAdditionalInfo,
   omitOptionalRaffleParticipationInfo,
   resolveCloudTemplateOwner,
 } from "../services/whatsapp/whatsapp-cloud-template.service";
@@ -58,9 +61,7 @@ export const whatsappWorker = new Worker<WhatsappJobData>(
     const { data } = job;
     if (data.kind === "raffle-ticket-image-cleanup") {
       if (
-        !data.storageKey.startsWith(
-          "whatsapp/raffle-participation-tickets/",
-        )
+        !data.storageKey.startsWith("whatsapp/raffle-participation-tickets/")
       ) {
         throw new Error("Clave de limpieza de ticket no válida.");
       }
@@ -755,7 +756,6 @@ export const whatsappWorker = new Worker<WhatsappJobData>(
         recipient.campaign.principalTemplateContent,
         values,
       );
-
       try {
         const sent = await sendBusinessWhatsappNotification({
           preferredChannel: forcePrincipal ? null : raffleChannel,
@@ -862,22 +862,34 @@ export const whatsappWorker = new Worker<WhatsappJobData>(
         (channel) =>
           channel.purpose.toUpperCase() === "RAFFLES" && channel.active,
       );
-      const values = recipient.payload as Record<string, string>;
-      const renderedText = renderTemplate(
-        recipient.campaign.templateContent,
-        values,
-      );
-      const principalRenderedText = renderTemplate(
-        recipient.campaign.principalTemplateContent,
-        values,
+      const values = { ...(recipient.payload as Record<string, string>) };
+      const communicationType = getRaffleInvitationTemplateType(
+        recipient.campaign.invitationType,
       );
 
       try {
+        if (recipient.campaign.invitationType === "EARLY_ACCESS") {
+          if (!recipient.campaign.accessCodeEncrypted) {
+            throw new Error("RAFFLE_EARLY_ACCESS_CODE_REENTRY_REQUIRED");
+          }
+          values.access_code = decryptRaffleAccessCode(
+            recipient.campaign.accessCodeEncrypted,
+            recipient.campaign.raffleId,
+          );
+        }
+        const renderedText = renderTemplate(
+          recipient.campaign.templateContent,
+          values,
+        );
+        const principalRenderedText = renderTemplate(
+          recipient.campaign.principalTemplateContent,
+          values,
+        );
         const sent = await sendBusinessWhatsappNotification({
           preferredChannel: forcePrincipal ? null : raffleChannel,
           principal: principalWhatsapp,
           scope: "RAFFLES",
-          type: "RAFFLE_INVITATION",
+          type: communicationType,
           sourceContent: recipient.campaign.templateContent,
           principalSourceContent: recipient.campaign.principalTemplateContent,
           recipientPhone: recipient.phone,
@@ -885,7 +897,7 @@ export const whatsappWorker = new Worker<WhatsappJobData>(
           principalRenderedText,
           values,
           mediaHeaderUrl: values.media_header_url || undefined,
-          templateName: "raffle_invitation",
+          templateName: communicationType.toLowerCase(),
           jobId: String(job.id ?? ""),
           attempt: recipient.attempts,
           forceProvider,
@@ -979,15 +991,15 @@ export const whatsappWorker = new Worker<WhatsappJobData>(
                 "STORE",
                 "ORDER_ITEM_CHANGED",
               )
-          : data.kind === "order-paid"
-            ? getSetting("whatsapp_global_store_pay") || ""
-            : data.kind === "order-refunded"
-              ? getSetting("whatsapp_global_store_refunded") || ""
-              : data.kind === "order-restored"
-                ? getSetting("whatsapp_global_store_restored") || ""
-                : data.kind === "order-reminder"
-                  ? getSetting("whatsapp_global_store_reminder") || ""
-                  : getSetting("whatsapp_global_store_rel") || "";
+            : data.kind === "order-paid"
+              ? getSetting("whatsapp_global_store_pay") || ""
+              : data.kind === "order-refunded"
+                ? getSetting("whatsapp_global_store_refunded") || ""
+                : data.kind === "order-restored"
+                  ? getSetting("whatsapp_global_store_restored") || ""
+                  : data.kind === "order-reminder"
+                    ? getSetting("whatsapp_global_store_reminder") || ""
+                    : getSetting("whatsapp_global_store_rel") || "";
 
       const template = principalTemplate;
 
@@ -1050,12 +1062,12 @@ export const whatsappWorker = new Worker<WhatsappJobData>(
           },
           select: { previousState: true, nextState: true, metadata: true },
         });
-        const previousState = event?.previousState as
-          | { item?: { name?: string } }
-          | null;
-        const nextState = event?.nextState as
-          | { item?: { name?: string } }
-          | null;
+        const previousState = event?.previousState as {
+          item?: { name?: string };
+        } | null;
+        const nextState = event?.nextState as {
+          item?: { name?: string };
+        } | null;
         const eventMetadata = event?.metadata as { due?: unknown } | null;
         const previous = previousState?.item?.name?.trim();
         const replacement = nextState?.item?.name?.trim();
@@ -1363,7 +1375,8 @@ export const whatsappWorker = new Worker<WhatsappJobData>(
 
     if (data.kind === "raffle-payment-instructions") {
       const raffleChannel = resolvedWhatsappChannels.find(
-        (channel) => channel.purpose.toUpperCase() === "RAFFLES" && channel.active,
+        (channel) =>
+          channel.purpose.toUpperCase() === "RAFFLES" && channel.active,
       );
       const sales = await rafflePrisma.ticketSale.findMany({
         where: { id: { in: data.ticketSaleIds } },
@@ -1399,8 +1412,7 @@ export const whatsappWorker = new Worker<WhatsappJobData>(
           await createRaffleParticipationAccess({
             rafflePrisma,
             raffleId: sales[0].raffle.id,
-            participationId:
-              sales[0].reservationId || `sale-${sales[0].id}`,
+            participationId: sales[0].reservationId || `sale-${sales[0].id}`,
             phone: sales[0].customerPhone,
           })
         ).url;
@@ -1436,7 +1448,9 @@ export const whatsappWorker = new Worker<WhatsappJobData>(
         kapsoEnabled,
       });
       if (!sent) {
-        throw new Error("No se pudo enviar la plantilla de instrucciones de pago de la rifa.");
+        throw new Error(
+          "No se pudo enviar la plantilla de instrucciones de pago de la rifa.",
+        );
       }
       return;
     }
@@ -1622,11 +1636,7 @@ export const whatsappWorker = new Worker<WhatsappJobData>(
           );
         }
       }
-      if (
-        participationTicketStatus &&
-        ticketVariantActive &&
-        job.id != null
-      ) {
+      if (participationTicketStatus && ticketVariantActive && job.id != null) {
         try {
           const participationId =
             sales[0].reservationId || `sale-${sales[0].id}`;
@@ -1638,14 +1648,15 @@ export const whatsappWorker = new Worker<WhatsappJobData>(
               : participationTicketStatus === "CONFIRMED"
                 ? ["PAYMENT_CONFIRMED", "RESTORED_AND_PAID"]
                 : ["AUTO_CANCELLED", "CANCELLED"];
-          const ticketEvent = await rafflePrisma.raffleParticipationEvent.findFirst({
-            where: {
-              participationId,
-              eventType: { in: eventTypes },
-            },
-            orderBy: { createdAt: "desc" },
-            select: { eventType: true, createdAt: true, metadata: true },
-          });
+          const ticketEvent =
+            await rafflePrisma.raffleParticipationEvent.findFirst({
+              where: {
+                participationId,
+                eventType: { in: eventTypes },
+              },
+              orderBy: { createdAt: "desc" },
+              select: { eventType: true, createdAt: true, metadata: true },
+            });
           const eventMetadata =
             ticketEvent?.metadata &&
             typeof ticketEvent.metadata === "object" &&
@@ -1674,9 +1685,15 @@ export const whatsappWorker = new Worker<WhatsappJobData>(
           for (const opportunity of sales[0].raffle.extraOpportunities || []) {
             const numbers = Array.isArray(opportunity.extraOpportunities)
               ? opportunity.extraOpportunities
-                  .filter((value: unknown) => typeof value === "string" || typeof value === "number")
+                  .filter(
+                    (value: unknown) =>
+                      typeof value === "string" || typeof value === "number",
+                  )
                   .map(String)
-                  .sort((a: string, b: string) => Number(a) - Number(b) || a.localeCompare(b))
+                  .sort(
+                    (a: string, b: string) =>
+                      Number(a) - Number(b) || a.localeCompare(b),
+                  )
               : [];
             opportunityMap.set(String(opportunity.mainTicketNumber), numbers);
           }
@@ -1685,10 +1702,10 @@ export const whatsappWorker = new Worker<WhatsappJobData>(
             sales.reduce(
               (sum: number, sale: any) =>
                 sum +
-                  getParticipationUnitPrice(
-                    sale.raffle.ticketPrice.toString(),
-                    sale.participationMode === "SHARED" ? "SHARED" : "FULL",
-                  ),
+                getParticipationUnitPrice(
+                  sale.raffle.ticketPrice.toString(),
+                  sale.participationMode === "SHARED" ? "SHARED" : "FULL",
+                ),
               0,
             ) - Number(sales[0].discountTotal || 0),
           );
@@ -1697,7 +1714,8 @@ export const whatsappWorker = new Worker<WhatsappJobData>(
             select: { value: true },
           });
           const ticketJobId = String(job.id);
-          const ticketStorageKey = getParticipationTicketStorageKey(ticketJobId);
+          const ticketStorageKey =
+            getParticipationTicketStorageKey(ticketJobId);
           await whatsappQueue.add(
             "raffle-ticket-image-cleanup",
             {
@@ -1720,11 +1738,16 @@ export const whatsappWorker = new Worker<WhatsappJobData>(
               raffleName: sales[0].raffle.title,
               editionNumber: sales[0].raffle.editionNumber,
               drawDate: sales[0].raffle.drawDate
-                ? formatParticipationTicketDateTime(sales[0].raffle.drawDate, true)
+                ? formatParticipationTicketDateTime(
+                    sales[0].raffle.drawDate,
+                    true,
+                  )
                 : "Fecha por confirmar",
               participantName: sales[0].customerName,
               eventDate: formatParticipationTicketDateTime(eventAt),
-              ticketNumbers: sales.map((sale: any) => String(sale.ticketNumber)),
+              ticketNumbers: sales.map((sale: any) =>
+                String(sale.ticketNumber),
+              ),
               opportunities: sales.map((sale: any) => ({
                 ticketNumber: String(sale.ticketNumber),
                 numbers: opportunityMap.get(String(sale.ticketNumber)) || [],
@@ -1733,7 +1756,9 @@ export const whatsappWorker = new Worker<WhatsappJobData>(
                 minimumFractionDigits: 2,
                 maximumFractionDigits: 2,
               }),
-              expiresAt: expiresAt ? formatParticipationTicketDateTime(expiresAt) : null,
+              expiresAt: expiresAt
+                ? formatParticipationTicketDateTime(expiresAt)
+                : null,
               reservedDuration: duration,
               releaseReason:
                 ticketEvent?.eventType === "AUTO_CANCELLED"
@@ -1812,8 +1837,7 @@ export const whatsappWorker = new Worker<WhatsappJobData>(
         "";
       if (
         isRaffleReservationNoticeDelivered(reservationMessageLog?.status) &&
-        (data.kind === "reservation" ||
-          data.kind === "reservation-restored") &&
+        (data.kind === "reservation" || data.kind === "reservation-restored") &&
         instructionsTemplate.trim() &&
         shouldSendRafflePaymentInstructions({
           kind: data.kind,
@@ -1860,10 +1884,13 @@ function renderTemplate(
   template: string,
   values: Record<string, string>,
 ): string {
+  const content = String(values.raffle_extra || "").trim()
+    ? template
+    : omitOptionalRaffleInvitationAdditionalInfo(template);
   return Object.entries(values).reduce(
     (message, [key, value]) =>
       message.replace(new RegExp(`\\{\\{${key}\\}\\}`, "g"), value),
-    template
+    content
       .replace(
         /\n*Consulta el detalle de tu participaci[^\n]*:\s*\n\s*\{\{participation_url\}\}\s*/i,
         "",

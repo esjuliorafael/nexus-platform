@@ -142,7 +142,7 @@ export const RaffleCommunicationTestButton: React.FC<Props> = ({
       <NexusConfirmModal
         isOpen={confirmOpen}
         title="¿Enviar WhatsApp de prueba?"
-        message={`Se enviará un mensaje real a ${target?.displayName || "el superadmin"} (${target?.maskedPhone || "destino no disponible"}). El contenido estará marcado como prueba y no iniciará ni modificará una campaña.`}
+        message={`Se enviará un mensaje real a ${target?.displayName || "el superadmin"} (${target?.maskedPhone || "destino no disponible"}). ${kind === "RAFFLE_INVITATION" ? "La invitación usará la modalidad correspondiente al estado actual de la rifa." : "La prueba no iniciará ni modificará una campaña."}`}
         confirmLabel="Enviar prueba"
         cancelLabel="Cancelar"
         tone="warning"

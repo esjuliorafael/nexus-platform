@@ -55,6 +55,9 @@ jobs:
       - name: Test WhatsApp Cloud template readiness
         run: pnpm --filter @nexus/api test:whatsapp-cloud-templates
 
+      - name: Test raffle invitation variants and audience rules
+        run: pnpm --filter @nexus/api test:raffle-invitation
+
       - name: Test raffle participation ticket images
         run: pnpm --filter @nexus/api test:raffle-participation-ticket
 

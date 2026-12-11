@@ -8,10 +8,21 @@ import { ticketService } from "../tickets/ticket.service";
 import { mediaAssetService } from "../../store/media-assets/media-asset.service";
 import bcrypt from "bcrypt";
 import { toPublicRaffle } from "./raffle-access";
+import { encryptRaffleAccessCode } from "./raffle-access-code-crypto";
 import {
   ensureRaffleWhatsappHeader,
   releaseRaffleWhatsappHeader,
 } from "./raffle-whatsapp-media.service";
+
+const toAdminRaffle = <
+  T extends {
+    earlyAccessCodeHash?: string | null;
+    earlyAccessCodeEncrypted?: string | null;
+  },
+>(raffle: T) => ({
+  ...toPublicRaffle(raffle),
+  earlyAccessCodeAvailable: Boolean(raffle.earlyAccessCodeEncrypted),
+});
 
 async function allocateRaffleEditionNumber(tx: Prisma.TransactionClient) {
   const sequence = await tx.raffleEditionSequence.upsert({
@@ -232,7 +243,7 @@ export const raffleService = {
       include: { gallery: true, prizes: { orderBy: { position: "asc" } } },
       orderBy: { createdAt: "desc" },
     });
-    return raffles.map(toPublicRaffle);
+    return raffles.map(toAdminRaffle);
   },
 
   async create(prisma: PrismaClient, data: any) {
@@ -267,6 +278,7 @@ export const raffleService = {
           ...raffleData,
           editionNumber,
           earlyAccessCodeHash,
+          earlyAccessCodeEncrypted: null,
           sharedParticipationActivatedAt,
           ticketPrice: raffleData.ticketPrice.toString(), // Prisma Decimal
           gallery: gallery?.length ? { create: gallery } : undefined,
@@ -302,7 +314,13 @@ export const raffleService = {
 
       return tx.raffle.update({
         where: { id: raffle.id },
-        data: { digits, useZero: startFromZero },
+        data: {
+          digits,
+          useZero: startFromZero,
+          earlyAccessCodeEncrypted: earlyAccessCode
+            ? encryptRaffleAccessCode(earlyAccessCode, raffle.id)
+            : null,
+        },
         include: {
           gallery: true,
           prizes: { orderBy: { position: "asc" } },
@@ -325,7 +343,7 @@ export const raffleService = {
       data: { whatsappHeaderUrl },
       include: { gallery: true, prizes: { orderBy: { position: "asc" } } },
     });
-    return toPublicRaffle(persisted);
+    return toAdminRaffle(persisted);
   },
 
   async updateFeatured(
@@ -366,14 +384,14 @@ export const raffleService = {
           where: { id },
           data: { featured: true, featuredOrder: resolvedOrder },
         });
-        return toPublicRaffle(updated);
+        return toAdminRaffle(updated);
       }
 
       const updated = await tx.raffle.update({
         where: { id },
         data: { featured: false, featuredOrder: null },
       });
-      return toPublicRaffle(updated);
+      return toAdminRaffle(updated);
     });
   },
 
@@ -406,7 +424,7 @@ export const raffleService = {
         include: { gallery: true, prizes: { orderBy: { position: "asc" } } },
         orderBy: { featuredOrder: "asc" },
       });
-      return raffles.map(toPublicRaffle);
+      return raffles.map(toAdminRaffle);
     });
   },
 
@@ -432,10 +450,17 @@ export const raffleService = {
         coverPosterAssetId,
       );
     }
-    if (earlyAccessCode)
+    if (earlyAccessCode) {
       updateData.earlyAccessCodeHash = await bcrypt.hash(earlyAccessCode, 12);
-    if (clearEarlyAccessCode || updateData.earlyAccessEnabled === false)
+      updateData.earlyAccessCodeEncrypted = encryptRaffleAccessCode(
+        earlyAccessCode,
+        id,
+      );
+    }
+    if (clearEarlyAccessCode || updateData.earlyAccessEnabled === false) {
       updateData.earlyAccessCodeHash = null;
+      updateData.earlyAccessCodeEncrypted = null;
+    }
     if (data.ticketPrice) updateData.ticketPrice = data.ticketPrice.toString();
     if (updateData.status && updateData.status !== RaffleStatus.ACTIVE) {
       updateData.featured = false;
@@ -571,7 +596,7 @@ export const raffleService = {
       if (current.whatsappHeaderUrl && current.whatsappHeaderUrl !== whatsappHeaderUrl) {
         await releaseRaffleWhatsappHeader(current.whatsappHeaderUrl);
       }
-      return toPublicRaffle(withWhatsappHeader);
+      return toAdminRaffle(withWhatsappHeader);
     }
     if (
       data.image !== undefined &&
@@ -592,7 +617,7 @@ export const raffleService = {
       }
     }
 
-    return toPublicRaffle(updated);
+    return toAdminRaffle(updated);
   },
 
   async delete(prisma: PrismaClient, id: number) {

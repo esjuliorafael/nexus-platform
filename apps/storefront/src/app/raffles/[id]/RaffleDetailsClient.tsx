@@ -71,7 +71,10 @@ import {
   saveRaffleCheckoutDraft,
 } from "../../../lib/raffle-checkout-draft";
 import { clearRaffleCheckoutFormDraft } from "../../../lib/raffle-checkout-form-draft";
-import { getRaffleEarlyAccessToken } from "../../../lib/raffle-early-access";
+import {
+  getRaffleEarlyAccessToken,
+  saveRaffleEarlyAccess,
+} from "../../../lib/raffle-early-access";
 import {
   getRaffleParticipationUnitPrice,
   getRaffleTicketDisplayStatus,
@@ -117,7 +120,8 @@ export function RaffleDetailsClient({
     RaffleTicketAvailability[]
   >(initialTicketAvailability);
   const [selectedTickets, setSelectedTickets] = useState<string[]>([]);
-  const [participationMode, setParticipationMode] = useState<RaffleParticipationMode>("FULL");
+  const [participationMode, setParticipationMode] =
+    useState<RaffleParticipationMode>("FULL");
   const [isOpportunityPeekOpen, setIsOpportunityPeekOpen] = useState(false);
   const [coupon, setCoupon] = useState<RaffleCouponValidationResponse | null>(
     null,
@@ -278,10 +282,12 @@ export function RaffleDetailsClient({
   const activeParticipationMode = raffle.sharedParticipationEnabled
     ? participationMode
     : "FULL";
-  const selectedTotal = selectedTickets.length * getRaffleParticipationUnitPrice(
-    raffle.ticketPrice,
-    activeParticipationMode,
-  );
+  const selectedTotal =
+    selectedTickets.length *
+    getRaffleParticipationUnitPrice(
+      raffle.ticketPrice,
+      activeParticipationMode,
+    );
   const introTransition = (
     delayMs: number,
     durationMs: number = STOREFRONT_DETAIL_MOTION_SEQUENCE_MS.contentDurationMs,
@@ -316,12 +322,15 @@ export function RaffleDetailsClient({
     [],
   );
 
-  const handleParticipationModeChange = useCallback((nextMode: RaffleParticipationMode) => {
-    setParticipationMode(nextMode);
-    setSelectedTickets([]);
-    setCoupon(null);
-    clearRaffleCheckoutDraft();
-  }, []);
+  const handleParticipationModeChange = useCallback(
+    (nextMode: RaffleParticipationMode) => {
+      setParticipationMode(nextMode);
+      setSelectedTickets([]);
+      setCoupon(null);
+      clearRaffleCheckoutDraft();
+    },
+    [],
+  );
 
   const handleSelectionBarAction = () => {
     if (selectedTickets.length === 0) {
@@ -353,13 +362,18 @@ export function RaffleDetailsClient({
     const checkoutDraft = getRaffleCheckoutDraft(raffle.id);
     if (!checkoutDraft) return;
 
-    const restoredMode = raffle.sharedParticipationEnabled && checkoutDraft.participationMode === "SHARED"
-      ? "SHARED"
-      : "FULL";
+    const restoredMode =
+      raffle.sharedParticipationEnabled &&
+      checkoutDraft.participationMode === "SHARED"
+        ? "SHARED"
+        : "FULL";
     setParticipationMode(restoredMode);
     const unavailableTickets = new Set(
       initialTicketAvailability
-        .filter((ticket) => getRaffleTicketDisplayStatus(ticket, restoredMode) !== "AVAILABLE")
+        .filter(
+          (ticket) =>
+            getRaffleTicketDisplayStatus(ticket, restoredMode) !== "AVAILABLE",
+        )
         .map((ticket) => ticket.ticketNumber),
     );
     const availableTickets = checkoutDraft.tickets.filter(
@@ -383,11 +397,22 @@ export function RaffleDetailsClient({
     } else {
       clearRaffleCheckoutDraft();
     }
-  }, [initialTicketAvailability, isFinalized, raffle.id, raffle.sharedParticipationEnabled]);
+  }, [
+    initialTicketAvailability,
+    isFinalized,
+    raffle.id,
+    raffle.sharedParticipationEnabled,
+  ]);
 
   useEffect(() => {
     syncSelection(raffle.id, selectedTickets, coupon, activeParticipationMode);
-  }, [activeParticipationMode, coupon, raffle.id, selectedTickets, syncSelection]);
+  }, [
+    activeParticipationMode,
+    coupon,
+    raffle.id,
+    selectedTickets,
+    syncSelection,
+  ]);
 
   useEffect(() => {
     const titleElement = raffleTitleRef.current;
@@ -426,7 +451,13 @@ export function RaffleDetailsClient({
 
           const unavailable = new Set(
             nextAvailability
-              .filter((ticket) => getRaffleTicketDisplayStatus(ticket, activeParticipationMode) !== "AVAILABLE")
+              .filter(
+                (ticket) =>
+                  getRaffleTicketDisplayStatus(
+                    ticket,
+                    activeParticipationMode,
+                  ) !== "AVAILABLE",
+              )
               .map((ticket) => ticket.ticketNumber),
           );
           setTicketAvailability(nextAvailability);
@@ -871,14 +902,19 @@ export function RaffleDetailsClient({
                       className="flex flex-col"
                       style={{ gap: "var(--sf-space-md)" }}
                     >
-                      <div className="flex flex-col" style={{ gap: "var(--sf-space-sm)" }}>
+                      <div
+                        className="flex flex-col"
+                        style={{ gap: "var(--sf-space-sm)" }}
+                      >
                         <RaffleInfoItem
                           icon={Calendar}
                           label="Fecha y hora de la rifa"
                           value={formatRaffleDrawDate(raffle.drawDate)}
                         />
                         <p className="sf-text-secondary text-white/85">
-                          Si fuera necesario reprogramar la rifa antes del evento de referencia, la nueva fecha se publicará y comunicará a los participantes. Consulta la{" "}
+                          Si fuera necesario reprogramar la rifa antes del
+                          evento de referencia, la nueva fecha se publicará y
+                          comunicará a los participantes. Consulta la{" "}
                           <Link
                             href="/policies/raffles/participation"
                             className="font-bold text-white underline underline-offset-4"

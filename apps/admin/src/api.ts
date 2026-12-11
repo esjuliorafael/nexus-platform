@@ -1305,6 +1305,7 @@ export const apiRaffles = {
         item.featuredOrder == null ? null : Number(item.featuredOrder),
       earlyAccessEnabled: item.earlyAccessEnabled === true,
       earlyAccessConfigured: item.earlyAccessConfigured === true,
+      earlyAccessCodeAvailable: item.earlyAccessCodeAvailable === true,
     }));
   },
   create: async (data: any) => api.post("/raffles", data),
@@ -1573,6 +1574,7 @@ export const apiRaffles = {
         item.featuredOrder == null ? null : Number(item.featuredOrder),
       earlyAccessEnabled: item.earlyAccessEnabled === true,
       earlyAccessConfigured: item.earlyAccessConfigured === true,
+      earlyAccessCodeAvailable: item.earlyAccessCodeAvailable === true,
     }));
   },
   remove: async (id: string) => api.delete(`/raffles/${id}`),

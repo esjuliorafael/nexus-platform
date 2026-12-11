@@ -167,6 +167,9 @@ export type WhatsappJobData = (
         | "DRAW_REMINDER"
         | "DATE_CHANGE"
         | "RAFFLE_INVITATION"
+        | "RAFFLE_INVITATION_UPCOMING"
+        | "RAFFLE_INVITATION_OPEN"
+        | "RAFFLE_EARLY_ACCESS"
         | "PARTICIPANT_COUPON"
       >;
       recipientPhone: string;

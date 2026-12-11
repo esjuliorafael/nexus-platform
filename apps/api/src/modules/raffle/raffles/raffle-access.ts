@@ -28,8 +28,17 @@ export const canParticipateInRaffle = (
   return state === "OPEN" || (state === "EARLY_ACCESS" && earlyAccessAuthorized);
 };
 
-export const toPublicRaffle = <T extends { earlyAccessCodeHash?: string | null }>(raffle: T) => {
-  const { earlyAccessCodeHash, ...publicRaffle } = raffle;
+export const toPublicRaffle = <
+  T extends {
+    earlyAccessCodeHash?: string | null;
+    earlyAccessCodeEncrypted?: string | null;
+  },
+>(raffle: T) => {
+  const {
+    earlyAccessCodeHash,
+    earlyAccessCodeEncrypted: _earlyAccessCodeEncrypted,
+    ...publicRaffle
+  } = raffle;
   return {
     ...publicRaffle,
     earlyAccessConfigured: Boolean(earlyAccessCodeHash),

@@ -126,7 +126,9 @@ const requiredTemplatesForPurpose = (purpose: string) =>
         "PAYMENT_RECOVERY",
         "REMINDER",
         "RELEASE",
-        "RAFFLE_INVITATION",
+        "RAFFLE_INVITATION_UPCOMING",
+        "RAFFLE_INVITATION_OPEN",
+        "RAFFLE_EARLY_ACCESS",
         "PARTICIPANT_COUPON",
         "RESULT_WINNER",
         "RESULT_PARTICIPANTS",
@@ -145,8 +147,7 @@ const requiredTemplatesForPurpose = (purpose: string) =>
 
 const PRINCIPAL_TEMPLATE_KEYS: Record<string, string> = {
   "STORE:RESERVATION": "whatsapp_global_store_res",
-  "STORE:PAYMENT_INSTRUCTIONS":
-    "whatsapp_global_store_payment_instructions",
+  "STORE:PAYMENT_INSTRUCTIONS": "whatsapp_global_store_payment_instructions",
   "STORE:PAYMENT_CONFIRMED": "whatsapp_global_store_pay",
   "STORE:PAYMENT_REFUNDED": "whatsapp_global_store_refunded",
   "STORE:PAYMENT_RECOVERY": "whatsapp_global_store_payment_recovery",
@@ -158,14 +159,17 @@ const PRINCIPAL_TEMPLATE_KEYS: Record<string, string> = {
   "RAFFLES:DATE_CHANGE": "whatsapp_global_raffle_date_change",
   "RAFFLES:RESERVATION": "whatsapp_global_raffle_res",
   "RAFFLES:RESTORED": "whatsapp_global_raffle_restored",
-  "RAFFLES:PAYMENT_INSTRUCTIONS":
-    "whatsapp_global_raffle_payment_instructions",
+  "RAFFLES:PAYMENT_INSTRUCTIONS": "whatsapp_global_raffle_payment_instructions",
   "RAFFLES:PAYMENT_CONFIRMED": "whatsapp_global_raffle_pay",
   "RAFFLES:PAYMENT_REFUNDED": "whatsapp_global_raffle_refunded",
   "RAFFLES:PAYMENT_RECOVERY": "whatsapp_global_raffle_payment_recovery",
   "RAFFLES:REMINDER": "whatsapp_global_raffle_reminder",
   "RAFFLES:RELEASE": "whatsapp_global_raffle_rel",
   "RAFFLES:RAFFLE_INVITATION": "whatsapp_global_raffle_invitation",
+  "RAFFLES:RAFFLE_INVITATION_UPCOMING":
+    "whatsapp_global_raffle_invitation_upcoming",
+  "RAFFLES:RAFFLE_INVITATION_OPEN": "whatsapp_global_raffle_invitation_open",
+  "RAFFLES:RAFFLE_EARLY_ACCESS": "whatsapp_global_raffle_early_access",
   "RAFFLES:PARTICIPANT_COUPON": "whatsapp_global_raffle_participant_coupon",
   "RAFFLES:RESULT_WINNER": "whatsapp_global_raffle_winner",
   "RAFFLES:RESULT_PARTICIPANTS": "whatsapp_global_raffle_results",
@@ -182,7 +186,10 @@ const getPrincipalTemplateContents = (
     requiredTemplatesForPurpose(purpose)
       .map((type) => [
         type,
-        getTemplateContent(settings, PRINCIPAL_TEMPLATE_KEYS[`${scope}:${type}`]),
+        getTemplateContent(
+          settings,
+          PRINCIPAL_TEMPLATE_KEYS[`${scope}:${type}`],
+        ),
       ])
       .filter((entry): entry is [string, string] => Boolean(entry[1])),
   );
@@ -399,6 +406,12 @@ export async function channelsOverviewRoutes(server: FastifyInstance) {
                   "whatsapp_global_raffle_draw_reminder",
                   "whatsapp_global_raffle_date_change",
                   "whatsapp_global_raffle_invitation",
+                  "whatsapp_global_raffle_invitation_upcoming",
+                  "whatsapp_global_raffle_invitation_upcoming_simplified",
+                  "whatsapp_global_raffle_invitation_open",
+                  "whatsapp_global_raffle_invitation_open_simplified",
+                  "whatsapp_global_raffle_early_access",
+                  "whatsapp_global_raffle_early_access_simplified",
                   "whatsapp_global_raffle_winner",
                   "whatsapp_global_raffle_results",
                   "whatsapp_global_marketing_subscribed",
@@ -506,37 +519,82 @@ export async function channelsOverviewRoutes(server: FastifyInstance) {
                   ) ||
                   getTemplateContent(settings, "whatsapp_global_store_rel") ||
                   getTemplateContent(settings, "whatsapp_global_store_pay") ||
-                  getTemplateContent(settings, "whatsapp_global_store_refunded") ||
+                  getTemplateContent(
+                    settings,
+                    "whatsapp_global_store_refunded",
+                  ) ||
                   getTemplateContent(
                     settings,
                     "whatsapp_global_store_payment_recovery",
                   ) ||
-                  getTemplateContent(settings, "whatsapp_global_store_restored") ||
-                  getTemplateContent(settings, "whatsapp_global_store_reminder") ||
+                  getTemplateContent(
+                    settings,
+                    "whatsapp_global_store_restored",
+                  ) ||
+                  getTemplateContent(
+                    settings,
+                    "whatsapp_global_store_reminder",
+                  ) ||
                   getTemplateContent(settings, "whatsapp_global_raffle_res") ||
-                  getTemplateContent(settings, "whatsapp_global_raffle_restored") ||
+                  getTemplateContent(
+                    settings,
+                    "whatsapp_global_raffle_restored",
+                  ) ||
                   getTemplateContent(
                     settings,
                     "whatsapp_global_raffle_payment_instructions",
                   ) ||
                   getTemplateContent(settings, "whatsapp_global_raffle_rel") ||
                   getTemplateContent(settings, "whatsapp_global_raffle_pay") ||
-                  getTemplateContent(settings, "whatsapp_global_raffle_refunded") ||
+                  getTemplateContent(
+                    settings,
+                    "whatsapp_global_raffle_refunded",
+                  ) ||
                   getTemplateContent(
                     settings,
                     "whatsapp_global_raffle_payment_recovery",
                   ) ||
-                  getTemplateContent(settings, "whatsapp_global_raffle_reminder") ||
-                  getTemplateContent(settings, "whatsapp_global_raffle_opening") ||
+                  getTemplateContent(
+                    settings,
+                    "whatsapp_global_raffle_reminder",
+                  ) ||
+                  getTemplateContent(
+                    settings,
+                    "whatsapp_global_raffle_opening",
+                  ) ||
                   getTemplateContent(
                     settings,
                     "whatsapp_global_raffle_draw_reminder",
                   ) ||
-                  getTemplateContent(settings, "whatsapp_global_raffle_date_change") ||
-                  getTemplateContent(settings, "whatsapp_global_raffle_invitation") ||
-                  getTemplateContent(settings, "whatsapp_global_raffle_winner") ||
-                  getTemplateContent(settings, "whatsapp_global_raffle_results"),
-            ),
+                  getTemplateContent(
+                    settings,
+                    "whatsapp_global_raffle_date_change",
+                  ) ||
+                  getTemplateContent(
+                    settings,
+                    "whatsapp_global_raffle_invitation_upcoming",
+                  ) ||
+                  getTemplateContent(
+                    settings,
+                    "whatsapp_global_raffle_invitation_open",
+                  ) ||
+                  getTemplateContent(
+                    settings,
+                    "whatsapp_global_raffle_early_access",
+                  ) ||
+                  getTemplateContent(
+                    settings,
+                    "whatsapp_global_raffle_invitation",
+                  ) ||
+                  getTemplateContent(
+                    settings,
+                    "whatsapp_global_raffle_winner",
+                  ) ||
+                  getTemplateContent(
+                    settings,
+                    "whatsapp_global_raffle_results",
+                  ),
+                ),
             storeCount: [
               getTemplateContent(settings, "whatsapp_global_store_res"),
               getTemplateContent(
@@ -546,7 +604,10 @@ export async function channelsOverviewRoutes(server: FastifyInstance) {
               getTemplateContent(settings, "whatsapp_global_store_rel"),
               getTemplateContent(settings, "whatsapp_global_store_pay"),
               getTemplateContent(settings, "whatsapp_global_store_refunded"),
-              getTemplateContent(settings, "whatsapp_global_store_payment_recovery"),
+              getTemplateContent(
+                settings,
+                "whatsapp_global_store_payment_recovery",
+              ),
               getTemplateContent(settings, "whatsapp_global_store_restored"),
               getTemplateContent(settings, "whatsapp_global_store_reminder"),
             ].filter(Boolean).length,
@@ -566,6 +627,12 @@ export async function channelsOverviewRoutes(server: FastifyInstance) {
               getSetting(settings, "whatsapp_global_raffle_draw_reminder"),
               getSetting(settings, "whatsapp_global_raffle_date_change"),
               getSetting(settings, "whatsapp_global_raffle_invitation"),
+              getSetting(
+                settings,
+                "whatsapp_global_raffle_invitation_upcoming",
+              ),
+              getSetting(settings, "whatsapp_global_raffle_invitation_open"),
+              getSetting(settings, "whatsapp_global_raffle_early_access"),
               getSetting(settings, "whatsapp_global_raffle_winner"),
               getSetting(settings, "whatsapp_global_raffle_results"),
             ].filter(Boolean).length,

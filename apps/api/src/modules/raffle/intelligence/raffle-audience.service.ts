@@ -71,12 +71,14 @@ const getCountry = (phone: string): SupportedCountry | null => {
   return null;
 };
 
-const participationIdFor = (sale: any) => sale.reservationId || `sale-${sale.id}`;
+const participationIdFor = (sale: any) =>
+  sale.reservationId || `sale-${sale.id}`;
 
 const normalizePaymentMethod = (value: unknown): PaymentMethod | null => {
   const normalized = String(value || "").toUpperCase();
   if (normalized === "MERCADOPAGO") return "MERCADOPAGO";
-  if (normalized === "TRANSFER" || normalized === "BANK_TRANSFER") return "TRANSFER";
+  if (normalized === "TRANSFER" || normalized === "BANK_TRANSFER")
+    return "TRANSFER";
   return null;
 };
 
@@ -87,19 +89,29 @@ const buildParticipation = (
   const first = sales[0];
   const paid = sales.every((sale) => sale.paymentStatus === "PAID");
   const recognized = sales.every(
-      (sale) =>
+    (sale) =>
       sale.financialStatus !== "NOT_RECOGNIZED" &&
       sale.origin !== "OPERATIONAL_PROTECTION",
   );
   const pending = sales.some((sale) => sale.paymentStatus === "PENDING");
   const status = paid ? "PAID" : pending ? "PENDING" : "CANCELLED";
   const gross = sales.length * toMoney(first.raffle?.ticketPrice);
-  const discount = Math.max(...sales.map((sale) => toMoney(sale.discountTotal)), 0);
-  const paidAmount = Math.max(...sales.map((sale) => toMoney(sale.mpPaidAmount)), 0);
-  const refunded = Math.max(...sales.map((sale) => toMoney(sale.mpRefundedAmount)), 0);
-  const netRevenue = status === "PAID" && recognized
-    ? Math.max(0, (paidAmount || Math.max(0, gross - discount)) - refunded)
-    : 0;
+  const discount = Math.max(
+    ...sales.map((sale) => toMoney(sale.discountTotal)),
+    0,
+  );
+  const paidAmount = Math.max(
+    ...sales.map((sale) => toMoney(sale.mpPaidAmount)),
+    0,
+  );
+  const refunded = Math.max(
+    ...sales.map((sale) => toMoney(sale.mpRefundedAmount)),
+    0,
+  );
+  const netRevenue =
+    status === "PAID" && recognized
+      ? Math.max(0, (paidAmount || Math.max(0, gross - discount)) - refunded)
+      : 0;
 
   return {
     id: participationIdFor(first),
@@ -115,17 +127,30 @@ const buildParticipation = (
   };
 };
 
-const matchesRules = (profile: RaffleAudienceProfile, rules: RaffleAudienceRules) => {
+const matchesRules = (
+  profile: RaffleAudienceProfile,
+  rules: RaffleAudienceRules,
+) => {
   if (
-    rules.minPaidParticipations !== undefined
-    && profile.paidParticipations < rules.minPaidParticipations
-  ) return false;
+    rules.minPaidParticipations !== undefined &&
+    profile.paidParticipations < rules.minPaidParticipations
+  )
+    return false;
   if (
-    rules.paidInRaffleId !== undefined
-    && !profile.paidRaffleIds.includes(rules.paidInRaffleId)
-  ) return false;
-  if (rules.minPaidTickets !== undefined && profile.paidTickets < rules.minPaidTickets) return false;
-  if (rules.minNetRevenue !== undefined && profile.netRevenue < rules.minNetRevenue) return false;
+    rules.paidInRaffleId !== undefined &&
+    !profile.paidRaffleIds.includes(rules.paidInRaffleId)
+  )
+    return false;
+  if (
+    rules.minPaidTickets !== undefined &&
+    profile.paidTickets < rules.minPaidTickets
+  )
+    return false;
+  if (
+    rules.minNetRevenue !== undefined &&
+    profile.netRevenue < rules.minNetRevenue
+  )
+    return false;
   if (rules.maxDaysSinceLastPaid !== undefined) {
     if (!profile.lastPaidAt) return false;
     const cutoff = Date.now() - rules.maxDaysSinceLastPaid * 86_400_000;
@@ -133,19 +158,25 @@ const matchesRules = (profile: RaffleAudienceProfile, rules: RaffleAudienceRules
   }
   if (rules.maxPaymentSpeedPercentile !== undefined) {
     if (
-      profile.paymentSpeedPercentile === null
-      || profile.paymentSpeedPercentile > rules.maxPaymentSpeedPercentile
-    ) return false;
+      profile.paymentSpeedPercentile === null ||
+      profile.paymentSpeedPercentile > rules.maxPaymentSpeedPercentile
+    )
+      return false;
   }
   if (
-    rules.paymentMethods?.length
-    && !rules.paymentMethods.some((method) => profile.paymentMethods.includes(method))
-  ) return false;
-  if (rules.states?.length && !rules.states.includes(profile.state)) return false;
+    rules.paymentMethods?.length &&
+    !rules.paymentMethods.some((method) =>
+      profile.paymentMethods.includes(method),
+    )
+  )
+    return false;
+  if (rules.states?.length && !rules.states.includes(profile.state))
+    return false;
   if (
-    rules.countries?.length
-    && (!profile.country || !rules.countries.includes(profile.country))
-  ) return false;
+    rules.countries?.length &&
+    (!profile.country || !rules.countries.includes(profile.country))
+  )
+    return false;
   if (rules.winnerOnly && !profile.winner) return false;
   if (rules.openingSubscriberOnly && !profile.openingSubscriber) return false;
   return true;
@@ -154,9 +185,14 @@ const matchesRules = (profile: RaffleAudienceProfile, rules: RaffleAudienceRules
 const assignPaymentPercentiles = (profiles: RaffleAudienceProfile[]) => {
   const ranked = profiles
     .filter((profile) => profile.averagePaymentHours !== null)
-    .sort((a, b) => (a.averagePaymentHours || 0) - (b.averagePaymentHours || 0));
+    .sort(
+      (a, b) => (a.averagePaymentHours || 0) - (b.averagePaymentHours || 0),
+    );
   ranked.forEach((profile, index) => {
-    profile.paymentSpeedPercentile = Math.max(1, Math.ceil(((index + 1) / ranked.length) * 100));
+    profile.paymentSpeedPercentile = Math.max(
+      1,
+      Math.ceil(((index + 1) / ranked.length) * 100),
+    );
   });
 };
 
@@ -188,12 +224,19 @@ const buildProfiles = async (
   const paidAtByParticipation = new Map<string, Date>();
   for (const event of paymentEvents) {
     if (!paidAtByParticipation.has(event.participationId)) {
-      paidAtByParticipation.set(event.participationId, new Date(event.createdAt));
+      paidAtByParticipation.set(
+        event.participationId,
+        new Date(event.createdAt),
+      );
     }
   }
-  const winnerIds = new Set(prizes.map((prize: any) => prize.winningParticipationId).filter(Boolean));
+  const winnerIds = new Set(
+    prizes.map((prize: any) => prize.winningParticipationId).filter(Boolean),
+  );
   const subscriberPhones = new Set(
-    subscriptions.map((subscription: any) => normalizeCustomerPhone(subscription.phone)).filter(Boolean),
+    subscriptions
+      .map((subscription: any) => normalizeCustomerPhone(subscription.phone))
+      .filter(Boolean),
   );
 
   const groupedSales = new Map<string, any[]>();
@@ -204,7 +247,9 @@ const buildProfiles = async (
 
   const accumulators = new Map<string, ProfileAccumulator>();
 
-  for (const [participationId, participationSales] of Array.from(groupedSales.entries())) {
+  for (const [participationId, participationSales] of Array.from(
+    groupedSales.entries(),
+  )) {
     if (
       participationSales.every(
         (sale) => sale.origin === "OPERATIONAL_PROTECTION",
@@ -214,7 +259,9 @@ const buildProfiles = async (
     }
     const first = participationSales[0];
     const phone = normalizeCustomerPhone(first.customerPhone);
-    const key = phone || `invalid:${String(first.customerPhone || "").replace(/\D/g, "")}:${first.customerName}`;
+    const key =
+      phone ||
+      `invalid:${String(first.customerPhone || "").replace(/\D/g, "")}:${first.customerName}`;
     const current: ProfileAccumulator = accumulators.get(key) || {
       phone: phone || String(first.customerPhone || ""),
       displayName: first.customerName || "Sin nombre",
@@ -231,7 +278,10 @@ const buildProfiles = async (
     current.sourceRecords += participationSales.length;
     current.sourceParticipations += 1;
     current.participations.push(
-      buildParticipation(participationSales, paidAtByParticipation.get(participationId) || null),
+      buildParticipation(
+        participationSales,
+        paidAtByParticipation.get(participationId) || null,
+      ),
     );
     current.winner ||= winnerIds.has(participationId);
     accumulators.set(key, current);
@@ -242,15 +292,20 @@ const buildProfiles = async (
     .map((item) => item.phone);
   const preferences = phones.length
     ? await storePrisma.whatsappMarketingPreference.findMany({
-      where: { phone: { in: phones } },
-      select: { phone: true, status: true, lastMarketingAt: true },
-    })
+        where: { phone: { in: phones } },
+        select: { phone: true, status: true, lastMarketingAt: true },
+      })
     : [];
   const preferenceByPhone = new Map<string, MarketingPreferenceSnapshot>(
-    preferences.map((preference: MarketingPreferenceSnapshot) => [preference.phone, preference]),
+    preferences.map((preference: MarketingPreferenceSnapshot) => [
+      preference.phone,
+      preference,
+    ]),
   );
 
-  const profiles: RaffleAudienceProfile[] = Array.from(accumulators.values()).map((item) => {
+  const profiles: RaffleAudienceProfile[] = Array.from(
+    accumulators.values(),
+  ).map((item) => {
     const paid = item.participations.filter(
       (participation) =>
         participation.status === "PAID" &&
@@ -259,15 +314,19 @@ const buildProfiles = async (
     );
     const paymentHours = paid
       .filter((participation) => participation.paidAt)
-      .map((participation) => (
-        (participation.paidAt!.getTime() - participation.createdAt.getTime()) / 3_600_000
-      ))
+      .map(
+        (participation) =>
+          (participation.paidAt!.getTime() -
+            participation.createdAt.getTime()) /
+          3_600_000,
+      )
       .filter((hours) => hours >= 0);
     const preference = preferenceByPhone.get(item.phone);
-    const lastPaidAt = paid
-      .map((participation) => participation.paidAt)
-      .filter(Boolean)
-      .sort((a, b) => b!.getTime() - a!.getTime())[0] || null;
+    const lastPaidAt =
+      paid
+        .map((participation) => participation.paidAt)
+        .filter(Boolean)
+        .sort((a, b) => b!.getTime() - a!.getTime())[0] || null;
     const lastActivity = item.participations
       .map((participation) => participation.paidAt || participation.createdAt)
       .sort((a, b) => b.getTime() - a.getTime())[0];
@@ -281,14 +340,32 @@ const buildProfiles = async (
       sourceRecords: item.sourceRecords,
       sourceParticipations: item.sourceParticipations,
       paidParticipations: paid.length,
-      paidRaffleIds: Array.from(new Set(paid.map((participation) => participation.raffleId))),
-      paidTickets: paid.reduce((total, participation) => total + participation.ticketCount, 0),
-      netRevenue: Number(paid.reduce((total, participation) => total + participation.netRevenue, 0).toFixed(2)),
+      paidRaffleIds: Array.from(
+        new Set(paid.map((participation) => participation.raffleId)),
+      ),
+      paidTickets: paid.reduce(
+        (total, participation) => total + participation.ticketCount,
+        0,
+      ),
+      netRevenue: Number(
+        paid
+          .reduce((total, participation) => total + participation.netRevenue, 0)
+          .toFixed(2),
+      ),
       paymentMethods: Array.from(
-        new Set(paid.map((participation) => participation.paymentMethod).filter(Boolean)),
+        new Set(
+          paid
+            .map((participation) => participation.paymentMethod)
+            .filter(Boolean),
+        ),
       ) as PaymentMethod[],
       averagePaymentHours: paymentHours.length
-        ? Number((paymentHours.reduce((total, hours) => total + hours, 0) / paymentHours.length).toFixed(2))
+        ? Number(
+            (
+              paymentHours.reduce((total, hours) => total + hours, 0) /
+              paymentHours.length
+            ).toFixed(2),
+          )
         : null,
       paymentSpeedPercentile: null,
       lastPaidAt: lastPaidAt?.toISOString() || null,
@@ -296,11 +373,12 @@ const buildProfiles = async (
       winner: item.winner,
       openingSubscriber: item.openingSubscriber,
       targetRaffleParticipant: targetRaffleId
-        ? item.participations.some((participation) => (
-          participation.raffleId === targetRaffleId
-          && participation.status !== "CANCELLED"
-          && participation.origin !== "OPERATIONAL_PROTECTION"
-        ))
+        ? item.participations.some(
+            (participation) =>
+              participation.raffleId === targetRaffleId &&
+              participation.status !== "CANCELLED" &&
+              participation.origin !== "OPERATIONAL_PROTECTION",
+          )
         : false,
       consentStatus: preference?.status || "UNKNOWN",
       lastMarketingAt: preference?.lastMarketingAt?.toISOString() || null,
@@ -323,10 +401,17 @@ export const raffleAudienceService = {
       targetRaffleId?: number;
       frequencyWindowDays: number;
       consentPolicy?: "REQUIRED" | "OPTIONAL";
+      excludeTargetRaffleParticipants?: boolean;
     },
   ) {
-    const profiles = await buildProfiles(rafflePrisma, storePrisma, input.targetRaffleId);
-    const matched = profiles.filter((profile) => matchesRules(profile, input.rules));
+    const profiles = await buildProfiles(
+      rafflePrisma,
+      storePrisma,
+      input.targetRaffleId,
+    );
+    const matched = profiles.filter((profile) =>
+      matchesRules(profile, input.rules),
+    );
     const duplicatesRemoved = profiles.reduce(
       (total, profile) => total + Math.max(0, profile.sourceParticipations - 1),
       0,
@@ -345,15 +430,21 @@ export const raffleAudienceService = {
       if (!profile.validPhone) exclusions.invalidPhone += 1;
       else if (profile.consentStatus === "OPTED_OUT") exclusions.optedOut += 1;
       else if (
-        input.consentPolicy !== "OPTIONAL"
-        && profile.consentStatus !== "GRANTED"
-      ) exclusions.noConsent += 1;
-      else if (profile.targetRaffleParticipant) exclusions.alreadyParticipating += 1;
+        input.consentPolicy !== "OPTIONAL" &&
+        profile.consentStatus !== "GRANTED"
+      )
+        exclusions.noConsent += 1;
       else if (
-        input.frequencyWindowDays > 0
-        && profile.lastMarketingAt
-        && new Date(profile.lastMarketingAt).getTime() >= frequencyCutoff
-      ) exclusions.recentlyContacted += 1;
+        input.excludeTargetRaffleParticipants !== false &&
+        profile.targetRaffleParticipant
+      )
+        exclusions.alreadyParticipating += 1;
+      else if (
+        input.frequencyWindowDays > 0 &&
+        profile.lastMarketingAt &&
+        new Date(profile.lastMarketingAt).getTime() >= frequencyCutoff
+      )
+        exclusions.recentlyContacted += 1;
       else eligible.push(profile);
     }
 

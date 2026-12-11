@@ -12,6 +12,7 @@
     "test:coupon-discount-allocation": "tsx --test test/coupon-discount-allocation.test.ts",
     "test:raffle-private-link": "tsx --test test/raffle-participation-access.test.ts test/raffle-participation-private-link.test.ts && tsx --test --test-name-pattern=\"manual participation-link failures\" test/whatsapp-providers.test.ts",
     "test:raffle-payment-instructions": "tsx --test test/raffle-payment-instructions.test.ts",
+    "test:raffle-invitation": "tsx --test test/raffle-invitation.test.ts test/raffle-audience.test.ts",
     "test:raffle-participation-ticket": "tsx --test test/raffle-participation-ticket.test.ts",
     "test:user-permissions": "tsx --test test/user-permissions.test.ts",
     "test:whatsapp-cloud-templates": "tsx --test test/whatsapp-cloud-template.test.ts",

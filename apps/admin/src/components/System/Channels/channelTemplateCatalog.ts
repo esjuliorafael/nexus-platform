@@ -14,6 +14,9 @@ export type ChannelTemplateType =
   | "DRAW_REMINDER"
   | "DATE_CHANGE"
   | "RAFFLE_INVITATION"
+  | "RAFFLE_INVITATION_UPCOMING"
+  | "RAFFLE_INVITATION_OPEN"
+  | "RAFFLE_EARLY_ACCESS"
   | "PARTICIPANT_COUPON"
   | "RESULT_WINNER"
   | "RESULT_PARTICIPANTS"
@@ -402,7 +405,11 @@ export const CHANNEL_TEMPLATE_GROUPS: ChannelTemplateGroup[] = [
         type: "PARTICIPATION_LINK_MANUAL",
         key: "whatsapp_global_raffle_participation_link_manual",
         label: "Enlace privado de participación",
-        variables: ["{{customer_name}}", "{{raffle_name}}", "{{participation_url}}"],
+        variables: [
+          "{{customer_name}}",
+          "{{raffle_name}}",
+          "{{participation_url}}",
+        ],
         simplifiedOnly: true,
         defaultContent: `Hola, {{customer_name}}. Te compartimos el enlace privado para consultar tu participación en la rifa "{{raffle_name}}".\n\nRevisa tus boletos y su estado desde el botón Ver participación:\n\n{{participation_url}}`,
       },
@@ -432,12 +439,13 @@ export const CHANNEL_TEMPLATE_GROUPS: ChannelTemplateGroup[] = [
     key: "raffle-promotion",
     scope: "RAFFLES",
     label: "Promoción",
-    description: "Invitación comercial para audiencias autorizadas.",
+    description:
+      "Invitaciones según la disponibilidad de la rifa y promociones autorizadas.",
     templates: [
       {
-        type: "RAFFLE_INVITATION",
-        key: "whatsapp_global_raffle_invitation",
-        label: "Invitación a una nueva rifa",
+        type: "RAFFLE_INVITATION_UPCOMING",
+        key: "whatsapp_global_raffle_invitation_upcoming",
+        label: "Invitación: próxima apertura",
         variables: [
           "{{customer_name}}",
           "{{raffle_name}}",
@@ -447,6 +455,77 @@ export const CHANNEL_TEMPLATE_GROUPS: ChannelTemplateGroup[] = [
           "{{ticket_price}}",
           "{{raffle_url}}",
         ],
+        defaultContent: `¡Hola, {{customer_name}}! 🎟️
+
+La “{{raffle_name}}” abrirá pronto.
+
+ℹ️ {{raffle_description}}
+
+{{raffle_extra}}
+
+📅 Apertura pública: {{opening_date}}
+💰 Precio por boleto: \${{ticket_price}} MXN
+
+🔎 Consulta los detalles y conoce los premios desde este enlace:
+
+{{raffle_url}}`,
+      },
+      {
+        type: "RAFFLE_INVITATION_OPEN",
+        key: "whatsapp_global_raffle_invitation_open",
+        label: "Invitación: rifa abierta",
+        variables: [
+          "{{customer_name}}",
+          "{{raffle_name}}",
+          "{{raffle_description}}",
+          "{{raffle_extra}}",
+          "{{ticket_price}}",
+          "{{raffle_url}}",
+        ],
+        defaultContent: `¡Hola, {{customer_name}}! 🎟️
+
+La “{{raffle_name}}” ya está abierta. ¡Te invitamos a participar!
+
+ℹ️ {{raffle_description}}
+
+{{raffle_extra}}
+
+💰 Precio por boleto: \${{ticket_price}} MXN
+
+🔎 Conoce los premios y selecciona tus boletos desde este enlace:
+
+{{raffle_url}}`,
+      },
+      {
+        type: "RAFFLE_EARLY_ACCESS",
+        key: "whatsapp_global_raffle_early_access",
+        label: "Invitación con acceso anticipado",
+        variables: [
+          "{{customer_name}}",
+          "{{raffle_name}}",
+          "{{raffle_description}}",
+          "{{raffle_extra}}",
+          "{{opening_date}}",
+          "{{ticket_price}}",
+          "{{access_code}}",
+          "{{raffle_url}}",
+        ],
+        defaultContent: `¡Hola, {{customer_name}}! 🎟️
+
+Tienes acceso anticipado a la “{{raffle_name}}”.
+
+ℹ️ {{raffle_description}}
+
+{{raffle_extra}}
+
+📅 Apertura pública: {{opening_date}}
+💰 Precio por boleto: \${{ticket_price}} MXN
+
+🔑 Código de acceso anticipado: {{access_code}}
+
+🔎 Abre la rifa desde este enlace, ingresa el código y selecciona tus boletos antes de la apertura pública:
+
+{{raffle_url}}`,
       },
       {
         type: "PARTICIPANT_COUPON",
@@ -859,6 +938,49 @@ const getRaffleCloudTemplateDefault = (
 const SIMPLIFIED_RAFFLE_TEMPLATE_CONTENT: Partial<
   Record<ChannelTemplateType, string>
 > = {
+  RAFFLE_INVITATION_UPCOMING: `¡Hola, {{customer_name}}! 🎟️
+
+La “{{raffle_name}}” abrirá pronto.
+
+ℹ️ {{raffle_description}}
+
+{{raffle_extra}}
+
+📅 Apertura pública: {{opening_date}}
+💰 Precio por boleto: \${{ticket_price}} MXN
+
+🔎 Consulta los detalles y conoce los premios desde este enlace:
+
+{{raffle_url}}`,
+  RAFFLE_INVITATION_OPEN: `¡Hola, {{customer_name}}! 🎟️
+
+La “{{raffle_name}}” ya está abierta. ¡Te invitamos a participar!
+
+ℹ️ {{raffle_description}}
+
+{{raffle_extra}}
+
+💰 Precio por boleto: \${{ticket_price}} MXN
+
+🔎 Conoce los premios y selecciona tus boletos desde este enlace:
+
+{{raffle_url}}`,
+  RAFFLE_EARLY_ACCESS: `¡Hola, {{customer_name}}! 🎟️
+
+Tienes acceso anticipado a la “{{raffle_name}}”.
+
+ℹ️ {{raffle_description}}
+
+{{raffle_extra}}
+
+📅 Apertura pública: {{opening_date}}
+💰 Precio por boleto: \${{ticket_price}} MXN
+
+🔑 Código de acceso anticipado: {{access_code}}
+
+🔎 Abre la rifa desde este enlace, ingresa el código y selecciona tus boletos antes de la apertura pública:
+
+{{raffle_url}}`,
   PARTICIPANT_COUPON: `\u00a1Hola, {{customer_name}}! \u{1F381}
 
 {{message}}
@@ -1043,7 +1165,11 @@ const SIMPLIFIED_TEMPLATE_VARIABLES: Partial<
   Record<ChannelTemplateType, string[]>
 > = {
   PARTICIPATION_LOOKUP_CODE: ["{{participation_url}}"],
-  PARTICIPATION_LINK_MANUAL: ["{{customer_name}}", "{{raffle_name}}", "{{participation_url}}"],
+  PARTICIPATION_LINK_MANUAL: [
+    "{{customer_name}}",
+    "{{raffle_name}}",
+    "{{participation_url}}",
+  ],
   PAYMENT_INSTRUCTIONS: [
     "{{raffle_name}}",
     ...BANK_TEMPLATE_VARIABLES,
@@ -1086,6 +1212,34 @@ const SIMPLIFIED_TEMPLATE_VARIABLES: Partial<
     "{{raffle_extra}}",
     "{{opening_date}}",
     "{{ticket_price}}",
+    "{{access_code}}",
+    "{{raffle_url}}",
+  ],
+  RAFFLE_INVITATION_UPCOMING: [
+    "{{customer_name}}",
+    "{{raffle_name}}",
+    "{{raffle_description}}",
+    "{{raffle_extra}}",
+    "{{opening_date}}",
+    "{{ticket_price}}",
+    "{{raffle_url}}",
+  ],
+  RAFFLE_INVITATION_OPEN: [
+    "{{customer_name}}",
+    "{{raffle_name}}",
+    "{{raffle_description}}",
+    "{{raffle_extra}}",
+    "{{ticket_price}}",
+    "{{raffle_url}}",
+  ],
+  RAFFLE_EARLY_ACCESS: [
+    "{{customer_name}}",
+    "{{raffle_name}}",
+    "{{raffle_description}}",
+    "{{raffle_extra}}",
+    "{{opening_date}}",
+    "{{ticket_price}}",
+    "{{access_code}}",
     "{{raffle_url}}",
   ],
   PARTICIPANT_COUPON: [
@@ -1132,10 +1286,7 @@ const SIMPLIFIED_TEMPLATE_VARIABLES: Partial<
 export const getTemplateStorageKey = (
   template: ChannelTemplateDefinition,
   version: ChannelTemplateVersion,
-) =>
-  version === "LEGACY"
-    ? template.key
-    : `${template.key}_simplified`;
+) => (version === "LEGACY" ? template.key : `${template.key}_simplified`);
 
 export const getTemplateActiveVersionKey = (
   template: ChannelTemplateDefinition,
@@ -1219,9 +1370,17 @@ const TEMPLATE_ORDER_BY_GROUP: Record<string, ChannelTemplateType[]> = {
     "PAYMENT_REFUNDED",
   ],
   "raffle-results": ["DRAW_REMINDER", "RESULT_WINNER", "RESULT_PARTICIPANTS"],
-  "raffle-verification": ["PARTICIPATION_LOOKUP_CODE", "PARTICIPATION_LINK_MANUAL"],
+  "raffle-verification": [
+    "PARTICIPATION_LOOKUP_CODE",
+    "PARTICIPATION_LINK_MANUAL",
+  ],
   "raffle-preferences": ["MARKETING_SUBSCRIBED", "MARKETING_UNSUBSCRIBED"],
-  "raffle-promotion": ["RAFFLE_INVITATION", "PARTICIPANT_COUPON"],
+  "raffle-promotion": [
+    "RAFFLE_INVITATION_UPCOMING",
+    "RAFFLE_INVITATION_OPEN",
+    "RAFFLE_EARLY_ACCESS",
+    "PARTICIPANT_COUPON",
+  ],
 };
 
 const TEMPLATE_GROUP_ORDER: Record<ChannelTemplateScope, string[]> = {

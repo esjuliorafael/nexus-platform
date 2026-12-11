@@ -31,6 +31,9 @@ export type CloudTemplateType =
   | "DRAW_REMINDER"
   | "DATE_CHANGE"
   | "RAFFLE_INVITATION"
+  | "RAFFLE_INVITATION_UPCOMING"
+  | "RAFFLE_INVITATION_OPEN"
+  | "RAFFLE_EARLY_ACCESS"
   | "PARTICIPANT_COUPON"
   | "RESULT_WINNER"
   | "RESULT_PARTICIPANTS"
@@ -152,6 +155,21 @@ export const CLOUD_TEMPLATE_SETTING_KEYS: Array<{
   },
   {
     scope: "RAFFLES",
+    type: "RAFFLE_INVITATION_UPCOMING",
+    key: "whatsapp_global_raffle_invitation_upcoming",
+  },
+  {
+    scope: "RAFFLES",
+    type: "RAFFLE_INVITATION_OPEN",
+    key: "whatsapp_global_raffle_invitation_open",
+  },
+  {
+    scope: "RAFFLES",
+    type: "RAFFLE_EARLY_ACCESS",
+    key: "whatsapp_global_raffle_early_access",
+  },
+  {
+    scope: "RAFFLES",
     type: "PARTICIPANT_COUPON",
     key: "whatsapp_global_raffle_participant_coupon",
   },
@@ -183,6 +201,52 @@ const SIMPLIFIED_DATE_CHANGE_CONTENT =
 const SIMPLIFIED_DRAW_REMINDER_CONTENT =
   "\u00a1Hola, {{customer_name}}! \u{1F39F}\u{FE0F}\n\nTe recordamos que la rifa \u{201C}{{raffle_name}}\u{201D} se realizar\u{00E1} el:\n\n\u{1F4C5} {{raffle_date}}\n\nTu participaci\u{00F3}n contin\u{00FA}a registrada para este sorteo. \u{1F340}\n\n\u{1F50E} Consulta el detalle de tu participaci\u{00F3}n en Ver participaci\u{00F3}n:\n\n{{participation_url}}\n\n\u00a1Mucha suerte!";
 
+const RAFFLE_INVITATION_UPCOMING_CONTENT = `¡Hola, {{customer_name}}! 🎟️
+
+La “{{raffle_name}}” abrirá pronto.
+
+ℹ️ {{raffle_description}}
+
+{{raffle_extra}}
+
+📅 Apertura pública: {{opening_date}}
+💰 Precio por boleto: \${{ticket_price}} MXN
+
+🔎 Consulta los detalles y conoce los premios desde este enlace:
+
+{{raffle_url}}`;
+
+const RAFFLE_INVITATION_OPEN_CONTENT = `¡Hola, {{customer_name}}! 🎟️
+
+La “{{raffle_name}}” ya está abierta. ¡Te invitamos a participar!
+
+ℹ️ {{raffle_description}}
+
+{{raffle_extra}}
+
+💰 Precio por boleto: \${{ticket_price}} MXN
+
+🔎 Conoce los premios y selecciona tus boletos desde este enlace:
+
+{{raffle_url}}`;
+
+const RAFFLE_EARLY_ACCESS_CONTENT = `¡Hola, {{customer_name}}! 🎟️
+
+Tienes acceso anticipado a la “{{raffle_name}}”.
+
+ℹ️ {{raffle_description}}
+
+{{raffle_extra}}
+
+📅 Apertura pública: {{opening_date}}
+💰 Precio por boleto: \${{ticket_price}} MXN
+
+🔑 Código de acceso anticipado: {{access_code}}
+
+🔎 Abre la rifa desde este enlace, ingresa el código y selecciona tus boletos antes de la apertura pública:
+
+{{raffle_url}}`;
+
 const SIMPLIFIED_RAFFLE_TEMPLATE_DEFAULT_CONTENTS: Partial<
   Record<CloudTemplateType, string>
 > = {
@@ -194,6 +258,9 @@ const SIMPLIFIED_RAFFLE_TEMPLATE_DEFAULT_CONTENTS: Partial<
     "Hola, {{customer_name}}. 🔓\n\nTu participación fue liberada porque concluyó el tiempo disponible para confirmar el pago. ⏳\n\n🔎 Si todavía quieres participar, consulta tu participación para revisar si puede restaurarse o visita la rifa para elegir nuevos boletos:\n\n{{participation_url}}\n\nSi necesitas ayuda, escríbenos por este medio.",
   PAYMENT_CONFIRMED:
     "¡Hola, {{customer_name}}! 🎟️\n\nTu pago fue confirmado correctamente. ✅\n\n{{part_info}}\n\n💳 Total pagado: ${{amount}} MXN\n\n🔎 Consulta el detalle completo de tu participación en Ver participación:\n\n{{participation_url}}\n\n¡Gracias por participar!",
+  RAFFLE_INVITATION_UPCOMING: RAFFLE_INVITATION_UPCOMING_CONTENT,
+  RAFFLE_INVITATION_OPEN: RAFFLE_INVITATION_OPEN_CONTENT,
+  RAFFLE_EARLY_ACCESS: RAFFLE_EARLY_ACCESS_CONTENT,
 };
 
 const SIMPLIFIED_STORE_TEMPLATE_DEFAULT_CONTENTS: Partial<
@@ -250,6 +317,9 @@ Te invitamos a participar en la “{{raffle_name}}”.
 🔎 Consulta los detalles, conoce los premios y selecciona tus boletos.
 
 {{raffle_url}}`,
+  RAFFLE_INVITATION_UPCOMING: RAFFLE_INVITATION_UPCOMING_CONTENT,
+  RAFFLE_INVITATION_OPEN: RAFFLE_INVITATION_OPEN_CONTENT,
+  RAFFLE_EARLY_ACCESS: RAFFLE_EARLY_ACCESS_CONTENT,
   PARTICIPANT_COUPON: `¡Hola, {{customer_name}}! 🎁
 
 {{message}}
@@ -432,23 +502,21 @@ export function buildCanonicalCloudTemplateSources(
     .filter(
       (item) =>
         !isParticipationTicketVariant(variant) ||
-        (item.scope === "RAFFLES" &&
-          PARTICIPATION_TICKET_TYPES.has(item.type)),
+        (item.scope === "RAFFLES" && PARTICIPATION_TICKET_TYPES.has(item.type)),
     )
     .map((item) => ({
       scope: item.scope,
       type: item.type,
-      content:
-        isSimplifiedVariant(variant)
-          ? settings[`${item.key}_simplified`] ||
-            getCloudTemplateSimplifiedDefaultContent(item.scope, item.type)
-          : settings[item.key] || "",
+      content: isSimplifiedVariant(variant)
+        ? settings[`${item.key}_simplified`] ||
+          getCloudTemplateSimplifiedDefaultContent(item.scope, item.type)
+        : settings[item.key] || "",
       variant,
     }))
     .filter(
       (item) =>
         item.content.trim() ||
-          (!isSimplifiedVariant(variant) &&
+        (!isSimplifiedVariant(variant) &&
           item.type !== "PARTICIPATION_LOOKUP_CODE" &&
           item.type !== "PARTICIPATION_LINK_MANUAL" &&
           !(item.scope === "RAFFLES" && item.type === "PAYMENT_INSTRUCTIONS")),
@@ -501,6 +569,7 @@ const VARIABLE_EXAMPLES: Record<string, string> = {
   winning_rule:
     "El número ganador se determina con los últimos 3 dígitos del Premio Mayor de la Lotería Nacional.",
   ticket_price: "320.00",
+  access_code: "TROJES2026",
   message: "Gracias por seguir participando con nosotros.",
   instructions: "Úsalo al finalizar tu próxima participación.",
   coupon_code: "TROJES100",
@@ -576,7 +645,12 @@ export function getCloudTemplateContentHash(content: string) {
 }
 
 function isRichInvitation(type: CloudTemplateType) {
-  return type === "RAFFLE_INVITATION";
+  return (
+    type === "RAFFLE_INVITATION" ||
+    type === "RAFFLE_INVITATION_UPCOMING" ||
+    type === "RAFFLE_INVITATION_OPEN" ||
+    type === "RAFFLE_EARLY_ACCESS"
+  );
 }
 
 function hasParticipationTicketHeader(source: CloudTemplateSource) {
@@ -703,6 +777,8 @@ export function getCloudTemplateBodyContent(source: CloudTemplateSource) {
     source.type === "ORDER_ITEM_CHANGED" &&
     hasSimplifiedBody(source)
       ? omitOptionalOrderItemDue(source.content)
+      : isRichInvitation(source.type)
+        ? omitOptionalRaffleInvitationAdditionalInfo(source.content)
       : source.content;
   const content = sourceContent
     .trim()
@@ -730,8 +806,7 @@ export function getCloudTemplateBodyContent(source: CloudTemplateSource) {
     .replace(/\{\{recovery_url\}\}/gi, "")
     .replace(
       hasSimplifiedBody(source) &&
-      (source.type === "RESULT_PARTICIPANTS" ||
-        source.type === "RAFFLE_INVITATION")
+        (source.type === "RESULT_PARTICIPANTS" || hasRaffleButton(source))
         ? /(?:^|\n)[^\n]*\{\{raffle_url\}\}[^\n]*(?=\n|$)/gi
         : /$^/,
       "",
@@ -751,10 +826,7 @@ export function getCloudTemplateBodyContent(source: CloudTemplateSource) {
 
 export function omitOptionalRaffleInvitationAdditionalInfo(content: string) {
   return content
-    .replace(
-      /(?:^|\n)[^\n]*\{\{raffle_extra\}\}[^\n]*(?:\n|$)/gi,
-      "",
-    )
+    .replace(/(?:^|\n)[^\n]*\{\{raffle_extra\}\}[^\n]*(?:\n|$)/gi, "")
     .replace(/\n{3,}/g, "\n\n")
     .trim();
 }
@@ -768,10 +840,7 @@ export function omitOptionalOrderItemDue(content: string) {
 
 export function omitOptionalRaffleParticipationInfo(content: string) {
   return content
-    .replace(
-      /(?:^|\n)[^\n]*\{\{part_info\}\}[^\n]*(?:\n|$)/gi,
-      "",
-    )
+    .replace(/(?:^|\n)[^\n]*\{\{part_info\}\}[^\n]*(?:\n|$)/gi, "")
     .replace(/\n{3,}/g, "\n\n")
     .trim();
 }
@@ -841,9 +910,10 @@ function getResultsButtonSuffix(value: unknown) {
     const marker = "/raffles/";
     const markerIndex = parsed.pathname.indexOf(marker);
     if (markerIndex >= 0) {
-      return parsed.pathname
+      const path = parsed.pathname
         .slice(markerIndex + marker.length)
         .replace(/^\/+|\/+$/g, "");
+      return `${path}${parsed.search}${parsed.hash}`;
     }
   } catch {
     // Legacy callers may already provide only the raffle id.
@@ -863,7 +933,7 @@ function hasResultsButton(source: CloudTemplateSource) {
 function hasRaffleButton(source: CloudTemplateSource) {
   return (
     hasSimplifiedBody(source) &&
-    source.type === "RAFFLE_INVITATION" &&
+    isRichInvitation(source.type) &&
     /\{\{raffle_url\}\}/.test(source.content)
   );
 }
@@ -1035,7 +1105,10 @@ function buildTemplateDefinition(
               buttons: [
                 {
                   type: "URL" as const,
-                  text: "Ver detalles",
+                  text:
+                    source.type === "RAFFLE_INVITATION_OPEN"
+                      ? "Participar ahora"
+                      : "Ver detalles",
                   url: `${getResultsButtonBaseUrl()}/{{1}}`,
                   example: ["1"],
                 },
@@ -1051,6 +1124,9 @@ export function getCloudTemplateCategory(
   type: CloudTemplateType,
 ): "UTILITY" | "MARKETING" | "AUTHENTICATION" {
   return type === "RAFFLE_INVITATION" ||
+    type === "RAFFLE_INVITATION_UPCOMING" ||
+    type === "RAFFLE_INVITATION_OPEN" ||
+    type === "RAFFLE_EARLY_ACCESS" ||
     type === "OPENING" ||
     type === "RESULT_WINNER" ||
     type === "PARTICIPANT_COUPON"
@@ -1272,7 +1348,10 @@ export async function syncCloudTemplateCatalog(params: {
             nextContentHash: contentHash,
             definitionSnapshot,
             metadata: {
-              message: (data.lastError || "No se pudo sincronizar.").slice(0, 500),
+              message: (data.lastError || "No se pudo sincronizar.").slice(
+                0,
+                500,
+              ),
             },
           });
         }
@@ -1351,11 +1430,7 @@ export async function syncCloudTemplateCatalog(params: {
           : hasParticipationTicketHeader(source)
             ? await params.resolveParticipationTicketHeaderHandle?.(source)
             : await params.resolveRichInvitationHeaderHandle?.();
-      if (
-        needsImageHeader &&
-        !existing &&
-        !headerHandle
-      ) {
+      if (needsImageHeader && !existing && !headerHandle) {
         throw new Error(
           hasParticipationTicketHeader(source)
             ? "No se pudo preparar una imagen de ejemplo para el ticket de participación."
@@ -1490,8 +1565,7 @@ export async function getApprovedCloudTemplate(params: {
             templateName: candidate.templateName,
             templateId: String(template.id || "") || candidate.templateId,
             category:
-              normalizeRemoteCategory(template.category) ||
-              candidate.category,
+              normalizeRemoteCategory(template.category) || candidate.category,
             languageCode: candidate.languageCode,
             contentHash: candidate.contentHash,
           };
@@ -1662,6 +1736,14 @@ export async function getApprovedCloudTemplate(params: {
     ? mapping.parameterNames.map(String)
     : [];
   const dueText = String(params.values.due || "").trim();
+  const raffleExtra = String(params.values.raffle_extra || "").trim();
+  if (
+    isRichInvitation(params.type) &&
+    parameterNames.includes("raffle_extra") &&
+    !raffleExtra
+  ) {
+    return null;
+  }
   const fallbackValues =
     params.type === "ORDER_ITEM_CHANGED" &&
     isSimplifiedVariant(variant) &&
@@ -1669,23 +1751,18 @@ export async function getApprovedCloudTemplate(params: {
     dueText
       ? {
           ...params.values,
-          replacement_product: [
-            params.values.replacement_product,
-            dueText,
-          ]
+          replacement_product: [params.values.replacement_product, dueText]
             .filter(Boolean)
             .join(". "),
         }
-      : params.type === "RAFFLE_INVITATION" &&
-          isSimplifiedVariant(variant) &&
-          /\{\{raffle_extra\}\}/i.test(params.sourceContent) &&
-          mapping.contentHash !== desiredContentHash &&
-          String(params.values.raffle_extra || "").trim()
+      : isRichInvitation(params.type) &&
+          raffleExtra &&
+          !parameterNames.includes("raffle_extra")
         ? {
             ...params.values,
             raffle_description: [
               params.values.raffle_description,
-              params.values.raffle_extra,
+              raffleExtra,
             ]
               .filter(Boolean)
               .join(" · "),

@@ -1211,15 +1211,31 @@ export const RaffleForm: React.FC<RaffleFormProps> = ({
 
               {earlyAccessEnabled && (
                 <NexusInput
-                  label={initialData?.earlyAccessConfigured ? "Nuevo Código de Acceso" : "Código de Acceso *"}
+                  label={
+                    initialData?.earlyAccessConfigured
+                      ? "Nuevo código de acceso anticipado"
+                      : "Código de acceso anticipado *"
+                  }
                   type="password"
                   icon={KeyRound}
                   value={earlyAccessCode}
                   onChange={(event) => setEarlyAccessCode(event.target.value)}
-                  placeholder={initialData?.earlyAccessConfigured ? "Déjalo vacío para conservar el actual" : "Mínimo 4 caracteres"}
+                  placeholder={
+                    initialData?.earlyAccessConfigured
+                      ? initialData.earlyAccessCodeAvailable
+                        ? "Déjalo vacío para conservarlo"
+                        : "Ingresa un código nuevo para reemplazarlo"
+                      : "Mínimo 4 caracteres"
+                  }
                   minLength={4}
                   required={!initialData?.earlyAccessConfigured}
-                  helperText="Compártelo solo con las personas que podrán participar antes de la apertura pública."
+                  helperText={
+                    initialData?.earlyAccessConfigured
+                      ? initialData.earlyAccessCodeAvailable
+                        ? "Por seguridad, no se muestra el código guardado. Déjalo vacío para conservarlo; Nexus lo incluirá en la invitación de acceso anticipado."
+                        : "El código anterior no se puede recuperar. Define uno nuevo para incluirlo en las invitaciones de acceso anticipado."
+                      : "Se guardará de forma segura y se incluirá en la invitación para quienes puedan participar antes de la apertura pública."
+                  }
                 />
               )}
             </div>

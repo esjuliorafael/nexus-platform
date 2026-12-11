@@ -34,6 +34,7 @@ import {
 import {
   customerPhoneCandidates,
   customerPhoneSchema,
+  normalizeCustomerPhone,
 } from "../../../utils/customer-phone";
 import {
   auditActorData,
@@ -361,6 +362,36 @@ export async function raffleRoutes(server: FastifyInstance) {
             message:
               "Completa la descripción breve de la rifa antes de probarla.",
           },
+          RAFFLE_INVITATION_UNAVAILABLE: {
+            status: 409,
+            message:
+              "La invitación solo está disponible antes de que cierre la participación.",
+          },
+          RAFFLE_EARLY_ACCESS_NOT_CONFIGURED: {
+            status: 409,
+            message:
+              "Configura el acceso anticipado antes de probar esta invitación.",
+          },
+          RAFFLE_EARLY_ACCESS_CODE_REENTRY_REQUIRED: {
+            status: 409,
+            message:
+              "El código anterior no se puede recuperar. Asigna uno nuevo para incluirlo en la invitación de acceso anticipado.",
+          },
+          RAFFLE_EARLY_ACCESS_TEMPLATE_CODE_VARIABLE_MISSING: {
+            status: 409,
+            message:
+              "La plantilla de acceso anticipado debe incluir {{access_code}}.",
+          },
+          RAFFLE_ACCESS_CODE_KEY_UNAVAILABLE: {
+            status: 503,
+            message:
+              "Configura una clave de cifrado estable para preparar el código de acceso anticipado.",
+          },
+          RAFFLE_ACCESS_CODE_DECRYPTION_FAILED: {
+            status: 503,
+            message:
+              "No se pudo descifrar el código de acceso anticipado. Verifica que la clave de cifrado no haya cambiado.",
+          },
           RAFFLE_PARTICIPANT_COUPON_TEMPLATE_MISSING: {
             status: 409,
             message: "Configura la plantilla de cupón antes de probarla.",
@@ -650,12 +681,10 @@ export async function raffleRoutes(server: FastifyInstance) {
           return reply
             .status(400)
             .send({ message: "Validation error", errors: error.issues });
-        return reply
-          .status(error?.statusCode || 400)
-          .send({
-            message: error?.message || "No se pudo solicitar la consulta.",
-            code: error?.code,
-          });
+        return reply.status(error?.statusCode || 400).send({
+          message: error?.message || "No se pudo solicitar la consulta.",
+          code: error?.code,
+        });
       }
     },
   );
@@ -674,12 +703,10 @@ export async function raffleRoutes(server: FastifyInstance) {
           code: body.code,
         });
         if (!verified)
-          return reply
-            .status(401)
-            .send({
-              message: "El código no es válido o ya venció.",
-              code: "INVALID_LOOKUP_CODE",
-            });
+          return reply.status(401).send({
+            message: "El código no es válido o ya venció.",
+            code: "INVALID_LOOKUP_CODE",
+          });
         const access = await createParticipationLookupAccess({
           rafflePrisma: getPrisma(),
           raffleId,
@@ -771,7 +798,12 @@ export async function raffleRoutes(server: FastifyInstance) {
     const [occupied, held] = await Promise.all([
       getPrisma().ticketSale.findMany({
         where: { raffleId, paymentStatus: { in: ["PAID", "PENDING"] } },
-        select: { ticketNumber: true, paymentStatus: true, participationMode: true, shareIndex: true },
+        select: {
+          ticketNumber: true,
+          paymentStatus: true,
+          participationMode: true,
+          shareIndex: true,
+        },
       }),
       getPrisma().rafflePaymentHoldTicket.findMany({
         where: {
@@ -788,37 +820,70 @@ export async function raffleRoutes(server: FastifyInstance) {
         },
       }),
     ]);
-    const claimsByTicket = new Map<string, Array<{
-      participationMode: "FULL" | "SHARED";
-      shareIndex: 1 | 2 | null;
-      status: "PAID" | "RESERVED";
-    }>>();
-    held.forEach((entry: { ticketNumber: string; shareIndex: number | null; hold: { participationMode: "FULL" | "SHARED" } }) => {
-      const claims = claimsByTicket.get(entry.ticketNumber) ?? [];
-      claims.push({
-        participationMode: entry.hold.participationMode,
-        shareIndex: entry.shareIndex === 1 || entry.shareIndex === 2 ? entry.shareIndex : null,
-        status: "RESERVED",
-      });
-      claimsByTicket.set(entry.ticketNumber, claims);
-    });
-    occupied.forEach((sale: { ticketNumber: string; paymentStatus: "PAID" | "PENDING"; participationMode: "FULL" | "SHARED"; shareIndex: number | null }) => {
-      const claims = claimsByTicket.get(sale.ticketNumber) ?? [];
-      claims.push({
-        participationMode: sale.participationMode,
-        shareIndex: sale.shareIndex === 1 || sale.shareIndex === 2 ? sale.shareIndex : null,
-        status: sale.paymentStatus === "PAID" ? "PAID" : "RESERVED",
-      });
-      claimsByTicket.set(sale.ticketNumber, claims);
-    });
+    const claimsByTicket = new Map<
+      string,
+      Array<{
+        participationMode: "FULL" | "SHARED";
+        shareIndex: 1 | 2 | null;
+        status: "PAID" | "RESERVED";
+      }>
+    >();
+    held.forEach(
+      (entry: {
+        ticketNumber: string;
+        shareIndex: number | null;
+        hold: { participationMode: "FULL" | "SHARED" };
+      }) => {
+        const claims = claimsByTicket.get(entry.ticketNumber) ?? [];
+        claims.push({
+          participationMode: entry.hold.participationMode,
+          shareIndex:
+            entry.shareIndex === 1 || entry.shareIndex === 2
+              ? entry.shareIndex
+              : null,
+          status: "RESERVED",
+        });
+        claimsByTicket.set(entry.ticketNumber, claims);
+      },
+    );
+    occupied.forEach(
+      (sale: {
+        ticketNumber: string;
+        paymentStatus: "PAID" | "PENDING";
+        participationMode: "FULL" | "SHARED";
+        shareIndex: number | null;
+      }) => {
+        const claims = claimsByTicket.get(sale.ticketNumber) ?? [];
+        claims.push({
+          participationMode: sale.participationMode,
+          shareIndex:
+            sale.shareIndex === 1 || sale.shareIndex === 2
+              ? sale.shareIndex
+              : null,
+          status: sale.paymentStatus === "PAID" ? "PAID" : "RESERVED",
+        });
+        claimsByTicket.set(sale.ticketNumber, claims);
+      },
+    );
 
     return Array.from(claimsByTicket, ([ticketNumber, claims]) => {
-      const fullClaim = claims.find((claim) => claim.participationMode === "FULL");
-      if (fullClaim) return { ticketNumber, status: fullClaim.status, participationMode: "FULL", shared: null };
+      const fullClaim = claims.find(
+        (claim) => claim.participationMode === "FULL",
+      );
+      if (fullClaim)
+        return {
+          ticketNumber,
+          status: fullClaim.status,
+          participationMode: "FULL",
+          shared: null,
+        };
 
       const shares = claims
         .filter((claim) => claim.shareIndex === 1 || claim.shareIndex === 2)
-        .map((claim) => ({ shareIndex: claim.shareIndex as 1 | 2, status: claim.status }))
+        .map((claim) => ({
+          shareIndex: claim.shareIndex as 1 | 2,
+          status: claim.status,
+        }))
         .sort((left, right) => left.shareIndex - right.shareIndex);
       return {
         ticketNumber,
@@ -859,10 +924,14 @@ export async function raffleRoutes(server: FastifyInstance) {
             const payload = server.jwt.verify<{
               scope?: string;
               raffleId?: number;
+              phone?: string;
             }>(body.earlyAccessToken);
             earlyAccessAuthorized =
               payload.scope === "raffle-early-access" &&
-              payload.raffleId === raffleId;
+              payload.raffleId === raffleId &&
+              (!payload.phone ||
+                normalizeCustomerPhone(payload.phone) ===
+                  normalizeCustomerPhone(body.customerPhone));
           } catch {
             earlyAccessAuthorized = false;
           }
@@ -917,21 +986,27 @@ export async function raffleRoutes(server: FastifyInstance) {
             .status(409)
             .send({ message: "This raffle is not available" });
         }
-        if (error.message === "SHARED_PARTICIPATION_DISABLED" || error.message === "SHARED_PARTICIPATION_NOT_ACTIVE") {
+        if (
+          error.message === "SHARED_PARTICIPATION_DISABLED" ||
+          error.message === "SHARED_PARTICIPATION_NOT_ACTIVE"
+        ) {
           return reply.status(409).send({
-            message: "La participación compartida no está disponible en esta rifa.",
+            message:
+              "La participación compartida no está disponible en esta rifa.",
             code: error.message,
           });
         }
         if (error.message === "SHARED_PARTICIPATION_PRICE_NOT_DIVISIBLE") {
           return reply.status(400).send({
-            message: "El precio del boleto debe poder dividirse exactamente entre dos.",
+            message:
+              "El precio del boleto debe poder dividirse exactamente entre dos.",
             code: error.message,
           });
         }
         if (error.message === "SHARED_PARTICIPATION_COUPON_UNSUPPORTED") {
           return reply.status(400).send({
-            message: "Los cupones todavía no aplican a participaciones compartidas.",
+            message:
+              "Los cupones todavía no aplican a participaciones compartidas.",
             code: error.message,
           });
         }
@@ -963,10 +1038,14 @@ export async function raffleRoutes(server: FastifyInstance) {
             const payload = server.jwt.verify<{
               scope?: string;
               raffleId?: number;
+              phone?: string;
             }>(body.earlyAccessToken);
             earlyAccessAuthorized =
               payload.scope === "raffle-early-access" &&
-              payload.raffleId === raffleId;
+              payload.raffleId === raffleId &&
+              (!payload.phone ||
+                normalizeCustomerPhone(payload.phone) ===
+                  normalizeCustomerPhone(body.customerPhone));
           } catch {
             earlyAccessAuthorized = false;
           }
@@ -1004,20 +1083,26 @@ export async function raffleRoutes(server: FastifyInstance) {
           return reply
             .status(409)
             .send({ message: "This raffle is not available" });
-        if (error?.message === "SHARED_PARTICIPATION_DISABLED" || error?.message === "SHARED_PARTICIPATION_NOT_ACTIVE") {
+        if (
+          error?.message === "SHARED_PARTICIPATION_DISABLED" ||
+          error?.message === "SHARED_PARTICIPATION_NOT_ACTIVE"
+        ) {
           return reply.status(409).send({
-            message: "La participación compartida no está disponible en esta rifa.",
+            message:
+              "La participación compartida no está disponible en esta rifa.",
             code: error.message,
           });
         }
         if (error?.message === "SHARED_PARTICIPATION_PRICE_NOT_DIVISIBLE")
           return reply.status(400).send({
-            message: "El precio del boleto debe poder dividirse exactamente entre dos.",
+            message:
+              "El precio del boleto debe poder dividirse exactamente entre dos.",
             code: error.message,
           });
         if (error?.message === "SHARED_PARTICIPATION_COUPON_UNSUPPORTED")
           return reply.status(400).send({
-            message: "Los cupones todavía no aplican a participaciones compartidas.",
+            message:
+              "Los cupones todavía no aplican a participaciones compartidas.",
             code: error.message,
           });
         throw error;
@@ -1522,11 +1607,14 @@ export async function raffleRoutes(server: FastifyInstance) {
           server.storePrisma,
           id,
         );
-        if (!overview) return reply.status(404).send({ message: "La rifa no existe." });
+        if (!overview)
+          return reply.status(404).send({ message: "La rifa no existe." });
         return overview;
       } catch (error: any) {
         if (error?.issues) {
-          return reply.status(400).send({ message: "Validation error", errors: error.issues });
+          return reply
+            .status(400)
+            .send({ message: "Validation error", errors: error.issues });
         }
         throw error;
       }
@@ -1541,7 +1629,9 @@ export async function raffleRoutes(server: FastifyInstance) {
         const actor = await requireAdminActor(server, request, reply);
         if (!actor) return;
         const { id } = raffleResultParamsSchema.parse(request.params);
-        const input = raffleParticipantCouponCampaignBodySchema.parse(request.body);
+        const input = raffleParticipantCouponCampaignBodySchema.parse(
+          request.body,
+        );
         return await raffleParticipantCouponService.createCampaign(
           getPrisma(),
           server.storePrisma,
@@ -1551,17 +1641,21 @@ export async function raffleRoutes(server: FastifyInstance) {
         );
       } catch (error: any) {
         if (error?.issues) {
-          return reply.status(400).send({ message: "Validation error", errors: error.issues });
+          return reply
+            .status(400)
+            .send({ message: "Validation error", errors: error.issues });
         }
         const errors: Record<string, { status: number; message: string }> = {
           RAFFLE_NOT_FOUND: { status: 404, message: "La rifa no existe." },
           RAFFLE_PARTICIPANT_COUPON_TEMPLATE_MISSING: {
             status: 409,
-            message: "Configura la plantilla de cupón para participantes antes de iniciar la campaña.",
+            message:
+              "Configura la plantilla de cupón para participantes antes de iniciar la campaña.",
           },
           RAFFLE_PARTICIPANT_COUPON_NOT_AVAILABLE: {
             status: 409,
-            message: "El cupón no está activo, vigente o disponible para esta rifa.",
+            message:
+              "El cupón no está activo, vigente o disponible para esta rifa.",
           },
           RAFFLE_PARTICIPANT_COUPON_EXHAUSTED: {
             status: 409,
@@ -1577,11 +1671,15 @@ export async function raffleRoutes(server: FastifyInstance) {
           },
           RAFFLE_PARTICIPANT_COUPON_USAGE_LIMIT_LOW: {
             status: 409,
-            message: "El cupón no tiene usos suficientes para toda la audiencia elegible.",
+            message:
+              "El cupón no tiene usos suficientes para toda la audiencia elegible.",
           },
         };
         const mapped = errors[error?.message];
-        if (mapped) return reply.status(mapped.status).send({ message: mapped.message, code: error.message });
+        if (mapped)
+          return reply
+            .status(mapped.status)
+            .send({ message: mapped.message, code: error.message });
         throw error;
       }
     },
@@ -1594,11 +1692,19 @@ export async function raffleRoutes(server: FastifyInstance) {
       try {
         const actor = await requireAdminActor(server, request, reply);
         if (!actor) return;
-        const { id, campaignId } = raffleResultCampaignParamsSchema.parse(request.params);
-        return await raffleParticipantCouponService.retryFailed(getPrisma(), id, campaignId);
+        const { id, campaignId } = raffleResultCampaignParamsSchema.parse(
+          request.params,
+        );
+        return await raffleParticipantCouponService.retryFailed(
+          getPrisma(),
+          id,
+          campaignId,
+        );
       } catch (error: any) {
         if (error?.issues) {
-          return reply.status(400).send({ message: "Validation error", errors: error.issues });
+          return reply
+            .status(400)
+            .send({ message: "Validation error", errors: error.issues });
         }
         const errors: Record<string, { status: number; message: string }> = {
           RAFFLE_PARTICIPANT_COUPON_CAMPAIGN_NOT_FOUND: {
@@ -1611,7 +1717,10 @@ export async function raffleRoutes(server: FastifyInstance) {
           },
         };
         const mapped = errors[error?.message];
-        if (mapped) return reply.status(mapped.status).send({ message: mapped.message, code: error.message });
+        if (mapped)
+          return reply
+            .status(mapped.status)
+            .send({ message: mapped.message, code: error.message });
         throw error;
       }
     },
@@ -1908,6 +2017,36 @@ export async function raffleRoutes(server: FastifyInstance) {
             message:
               "Completa la descripción breve de la rifa antes de iniciar la campaña.",
           },
+          RAFFLE_INVITATION_UNAVAILABLE: {
+            status: 409,
+            message:
+              "La rifa debe estar publicada y con participación abierta, próxima o en acceso anticipado.",
+          },
+          RAFFLE_EARLY_ACCESS_NOT_CONFIGURED: {
+            status: 409,
+            message:
+              "Configura el acceso anticipado antes de iniciar esta invitación.",
+          },
+          RAFFLE_EARLY_ACCESS_CODE_REENTRY_REQUIRED: {
+            status: 409,
+            message:
+              "El código anterior no se puede recuperar. Asigna uno nuevo para incluirlo en la invitación de acceso anticipado.",
+          },
+          RAFFLE_EARLY_ACCESS_TEMPLATE_CODE_VARIABLE_MISSING: {
+            status: 409,
+            message:
+              "La plantilla de acceso anticipado debe incluir {{access_code}}.",
+          },
+          RAFFLE_ACCESS_CODE_KEY_UNAVAILABLE: {
+            status: 503,
+            message:
+              "Configura una clave de cifrado estable para preparar el código de acceso anticipado.",
+          },
+          RAFFLE_ACCESS_CODE_DECRYPTION_FAILED: {
+            status: 503,
+            message:
+              "No se pudo descifrar el código de acceso anticipado. Verifica que la clave de cifrado no haya cambiado.",
+          },
         };
         const mapped = errors[error?.message];
         if (mapped) {
@@ -2040,21 +2179,41 @@ export async function raffleRoutes(server: FastifyInstance) {
           code: "RAFFLE_RESULT_MANAGED_OPERATIONALLY",
         });
       }
-      if (validated.sharedParticipationEnabled && !isSharedParticipationPriceSupported(validated.ticketPrice)) {
+      if (
+        validated.sharedParticipationEnabled &&
+        !isSharedParticipationPriceSupported(validated.ticketPrice)
+      ) {
         return reply.status(400).send({
-          message: "El precio del boleto debe poder dividirse exactamente entre dos para activar la participación compartida.",
+          message:
+            "El precio del boleto debe poder dividirse exactamente entre dos para activar la participación compartida.",
           code: "SHARED_PARTICIPATION_PRICE_NOT_DIVISIBLE",
         });
       }
-      if (validated.sharedParticipationEnabled && !validated.sharedParticipationPrizePolicy) {
+      if (
+        validated.sharedParticipationEnabled &&
+        !validated.sharedParticipationPrizePolicy
+      ) {
         return reply.status(400).send({
-          message: "Define la regla de entrega para premios indivisibles antes de activar la participación compartida.",
+          message:
+            "Define la regla de entrega para premios indivisibles antes de activar la participación compartida.",
           code: "SHARED_PARTICIPATION_PRIZE_POLICY_REQUIRED",
         });
       }
       const actor = await requireAdminActor(server, request, reply);
       if (!actor) return;
-      const created = await raffleService.create(getPrisma(), validated);
+      let created;
+      try {
+        created = await raffleService.create(getPrisma(), validated);
+      } catch (error: any) {
+        if (error?.message === "RAFFLE_ACCESS_CODE_KEY_UNAVAILABLE") {
+          return reply.status(503).send({
+            message:
+              "Configura una clave de cifrado estable para guardar códigos de acceso anticipado.",
+            code: error.message,
+          });
+        }
+        throw error;
+      }
       await recordRaffleActivity(
         getPrisma(),
         created.id,
@@ -2148,18 +2307,30 @@ export async function raffleRoutes(server: FastifyInstance) {
       const nextOpportunities =
         validated.opportunities ?? current.opportunities;
       const nextSharedParticipationEnabled =
-        validated.sharedParticipationEnabled ?? current.sharedParticipationEnabled;
+        validated.sharedParticipationEnabled ??
+        current.sharedParticipationEnabled;
       const nextSharedParticipationPrizePolicy =
-        validated.sharedParticipationPrizePolicy ?? current.sharedParticipationPrizePolicy;
-      if (validated.sharedParticipationEnabled && !isSharedParticipationPriceSupported(validated.ticketPrice ?? current.ticketPrice.toString())) {
+        validated.sharedParticipationPrizePolicy ??
+        current.sharedParticipationPrizePolicy;
+      if (
+        validated.sharedParticipationEnabled &&
+        !isSharedParticipationPriceSupported(
+          validated.ticketPrice ?? current.ticketPrice.toString(),
+        )
+      ) {
         return reply.status(400).send({
-          message: "El precio del boleto debe poder dividirse exactamente entre dos para activar la participación compartida.",
+          message:
+            "El precio del boleto debe poder dividirse exactamente entre dos para activar la participación compartida.",
           code: "SHARED_PARTICIPATION_PRICE_NOT_DIVISIBLE",
         });
       }
-      if (nextSharedParticipationEnabled && !nextSharedParticipationPrizePolicy) {
+      if (
+        nextSharedParticipationEnabled &&
+        !nextSharedParticipationPrizePolicy
+      ) {
         return reply.status(400).send({
-          message: "Define la regla de entrega para premios indivisibles antes de activar la participación compartida.",
+          message:
+            "Define la regla de entrega para premios indivisibles antes de activar la participación compartida.",
           code: "SHARED_PARTICIPATION_PRIZE_POLICY_REQUIRED",
         });
       }
@@ -2193,15 +2364,24 @@ export async function raffleRoutes(server: FastifyInstance) {
         }
       }
 
-      const updated = await raffleService.update(
-        getPrisma(),
-        raffleId,
-        validated,
-      );
+      let updated;
+      try {
+        updated = await raffleService.update(getPrisma(), raffleId, validated);
+      } catch (error: any) {
+        if (error?.message === "RAFFLE_ACCESS_CODE_KEY_UNAVAILABLE") {
+          return reply.status(503).send({
+            message:
+              "Configura una clave de cifrado estable para guardar códigos de acceso anticipado.",
+            code: error.message,
+          });
+        }
+        throw error;
+      }
       const actor = await requireAdminActor(server, request, reply);
       if (!actor) return;
       const changedFields = Object.keys(validated).filter(
-        (field) => field !== "earlyAccessCode" && field !== "clearEarlyAccessCode",
+        (field) =>
+          field !== "earlyAccessCode" && field !== "clearEarlyAccessCode",
       );
       if (changedFields.length > 0) {
         await recordRaffleActivity(
@@ -2209,18 +2389,26 @@ export async function raffleRoutes(server: FastifyInstance) {
           raffleId,
           validated.drawDate !== undefined &&
             current.drawDate?.getTime() !==
-              (updated.drawDate ? new Date(updated.drawDate).getTime() : undefined)
+              (updated.drawDate
+                ? new Date(updated.drawDate).getTime()
+                : undefined)
             ? "RAFFLE_DATE_CHANGED"
             : "RAFFLE_UPDATED",
           validated.drawDate !== undefined &&
             current.drawDate?.getTime() !==
-              (updated.drawDate ? new Date(updated.drawDate).getTime() : undefined)
+              (updated.drawDate
+                ? new Date(updated.drawDate).getTime()
+                : undefined)
             ? "Se cambió la fecha programada de la rifa."
             : "Se actualizó la configuración de la rifa.",
           actor,
           { changedFields },
-          Object.fromEntries(changedFields.map((field) => [field, (current as any)[field]])),
-          Object.fromEntries(changedFields.map((field) => [field, (updated as any)[field]])),
+          Object.fromEntries(
+            changedFields.map((field) => [field, (current as any)[field]]),
+          ),
+          Object.fromEntries(
+            changedFields.map((field) => [field, (updated as any)[field]]),
+          ),
         );
       }
       const nextDrawDate = updated.drawDate ? new Date(updated.drawDate) : null;
@@ -2284,7 +2472,10 @@ export async function raffleRoutes(server: FastifyInstance) {
         "RAFFLE_STATUS_CHANGED",
         `La rifa cambió al estado ${updated.status}.`,
         actor,
-        { previousStatus: currentStatusForActivity, nextStatus: updated.status },
+        {
+          previousStatus: currentStatusForActivity,
+          nextStatus: updated.status,
+        },
       );
       await reconcileRaffleOpeningNotifications(raffleId);
       return updated;

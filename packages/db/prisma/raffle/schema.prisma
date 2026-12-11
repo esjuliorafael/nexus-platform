@@ -55,6 +55,7 @@ model Raffle {
   participationEndsAt    DateTime?                   @map("participation_ends_at")
   earlyAccessEnabled     Boolean                     @default(false) @map("early_access_enabled")
   earlyAccessCodeHash    String?                     @map("early_access_code_hash")
+  earlyAccessCodeEncrypted String?                   @map("early_access_code_encrypted")
   sharedParticipationEnabled Boolean                  @default(false) @map("shared_participation_enabled")
   sharedParticipationActivatedAt DateTime?           @map("shared_participation_activated_at")
   sharedParticipationPrizePolicy String?             @map("shared_participation_prize_policy")
@@ -285,6 +286,8 @@ model RaffleDrawReminderRecipient {
 model RaffleInvitationCampaign {
   id                       String                       @id @default(uuid()) @db.Uuid
   raffleId                 Int                          @map("raffle_id")
+  invitationType           RaffleInvitationType         @default(LEGACY) @map("invitation_type")
+  accessCodeEncrypted      String?                      @map("access_code_encrypted")
   audienceId               String?                      @map("audience_id") @db.Uuid
   audienceName             String                       @map("audience_name")
   audienceRules            Json                         @map("audience_rules")
@@ -306,8 +309,16 @@ model RaffleInvitationCampaign {
   recipients               RaffleInvitationRecipient[]
 
   @@index([raffleId, createdAt])
+  @@index([raffleId, invitationType, createdAt], map: "raffle_invitation_campaigns_invitation_type_idx")
   @@index([audienceId, createdAt])
   @@map("raffle_invitation_campaigns")
+}
+
+enum RaffleInvitationType {
+  LEGACY
+  UPCOMING
+  OPEN
+  EARLY_ACCESS
 }
 
 model RaffleInvitationRecipient {

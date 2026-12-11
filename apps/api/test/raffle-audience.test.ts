@@ -29,15 +29,30 @@ test("builds reusable profiles and removes duplicate recipients by canonical pho
     ticketSale: {
       findMany: async () => [
         sale(1, "reservation-a", "2218626379", 1, "2026-07-01T10:00:00.000Z"),
-        sale(2, "reservation-b", "+522218626379", 2, "2026-07-05T10:00:00.000Z"),
+        sale(
+          2,
+          "reservation-b",
+          "+522218626379",
+          2,
+          "2026-07-05T10:00:00.000Z",
+        ),
         sale(3, "reservation-c", "+15005550006", 2, "2026-07-06T10:00:00.000Z"),
       ],
     },
     raffleParticipationEvent: {
       findMany: async () => [
-        { participationId: "reservation-a", createdAt: new Date("2026-07-01T11:00:00.000Z") },
-        { participationId: "reservation-b", createdAt: new Date("2026-07-05T12:00:00.000Z") },
-        { participationId: "reservation-c", createdAt: new Date("2026-07-06T15:00:00.000Z") },
+        {
+          participationId: "reservation-a",
+          createdAt: new Date("2026-07-01T11:00:00.000Z"),
+        },
+        {
+          participationId: "reservation-b",
+          createdAt: new Date("2026-07-05T12:00:00.000Z"),
+        },
+        {
+          participationId: "reservation-c",
+          createdAt: new Date("2026-07-06T15:00:00.000Z"),
+        },
       ],
     },
     rafflePrize: { findMany: async () => [] },
@@ -45,11 +60,13 @@ test("builds reusable profiles and removes duplicate recipients by canonical pho
   };
   const storePrisma = {
     whatsappMarketingPreference: {
-      findMany: async () => [{
-        phone: "+522218626379",
-        status: "GRANTED",
-        lastMarketingAt: null,
-      }],
+      findMany: async () => [
+        {
+          phone: "+522218626379",
+          status: "GRANTED",
+          lastMarketingAt: null,
+        },
+      ],
     },
   };
 
@@ -76,16 +93,43 @@ test("explains consent, target-raffle and frequency exclusions without sending",
   const rafflePrisma = {
     ticketSale: {
       findMany: async () => [
-        sale(1, "reservation-a", "+522218626379", 10, "2026-07-01T10:00:00.000Z"),
-        sale(2, "reservation-b", "+15005550006", 11, "2026-07-01T10:00:00.000Z"),
-        sale(3, "reservation-c", "+50255555555", 12, "2026-07-01T10:00:00.000Z"),
+        sale(
+          1,
+          "reservation-a",
+          "+522218626379",
+          10,
+          "2026-07-01T10:00:00.000Z",
+        ),
+        sale(
+          2,
+          "reservation-b",
+          "+15005550006",
+          11,
+          "2026-07-01T10:00:00.000Z",
+        ),
+        sale(
+          3,
+          "reservation-c",
+          "+50255555555",
+          12,
+          "2026-07-01T10:00:00.000Z",
+        ),
       ],
     },
     raffleParticipationEvent: {
       findMany: async () => [
-        { participationId: "reservation-a", createdAt: new Date("2026-07-01T11:00:00.000Z") },
-        { participationId: "reservation-b", createdAt: new Date("2026-07-01T12:00:00.000Z") },
-        { participationId: "reservation-c", createdAt: new Date("2026-07-01T13:00:00.000Z") },
+        {
+          participationId: "reservation-a",
+          createdAt: new Date("2026-07-01T11:00:00.000Z"),
+        },
+        {
+          participationId: "reservation-b",
+          createdAt: new Date("2026-07-01T12:00:00.000Z"),
+        },
+        {
+          participationId: "reservation-c",
+          createdAt: new Date("2026-07-01T13:00:00.000Z"),
+        },
       ],
     },
     rafflePrize: { findMany: async () => [] },
@@ -118,20 +162,108 @@ test("explains consent, target-raffle and frequency exclusions without sending",
   assert.equal(preview.summary.exclusions.recentlyContacted, 1);
 });
 
-test("can include paid participants without marketing consent for operational messages", async () => {
+test("can include current raffle participants when inviting all consented contacts", async () => {
   const rafflePrisma = {
     ticketSale: {
       findMany: async () => [
-        sale(1, "reservation-a", "+522218626379", 10, "2026-07-01T10:00:00.000Z"),
-        sale(2, "reservation-b", "+15005550006", 10, "2026-07-01T10:00:00.000Z"),
-        sale(3, "reservation-c", "+50255555555", 10, "2026-07-01T10:00:00.000Z"),
+        sale(
+          1,
+          "reservation-a",
+          "+522218626379",
+          10,
+          "2026-07-01T10:00:00.000Z",
+        ),
+        sale(
+          2,
+          "reservation-b",
+          "+15005550006",
+          11,
+          "2026-07-01T10:00:00.000Z",
+        ),
       ],
     },
     raffleParticipationEvent: {
       findMany: async () => [
-        { participationId: "reservation-a", createdAt: new Date("2026-07-01T11:00:00.000Z") },
-        { participationId: "reservation-b", createdAt: new Date("2026-07-01T12:00:00.000Z") },
-        { participationId: "reservation-c", createdAt: new Date("2026-07-01T13:00:00.000Z") },
+        {
+          participationId: "reservation-a",
+          createdAt: new Date("2026-07-01T11:00:00.000Z"),
+        },
+        {
+          participationId: "reservation-b",
+          createdAt: new Date("2026-07-01T12:00:00.000Z"),
+        },
+      ],
+    },
+    rafflePrize: { findMany: async () => [] },
+    raffleOpeningSubscription: { findMany: async () => [] },
+  };
+  const storePrisma = {
+    whatsappMarketingPreference: {
+      findMany: async () => [
+        { phone: "+522218626379", status: "GRANTED", lastMarketingAt: null },
+        { phone: "+15005550006", status: "OPTED_OUT", lastMarketingAt: null },
+      ],
+    },
+  };
+
+  const selection = await raffleAudienceService.selectEligible(
+    rafflePrisma,
+    storePrisma,
+    {
+      rules: {},
+      targetRaffleId: 10,
+      frequencyWindowDays: 0,
+      excludeTargetRaffleParticipants: false,
+    },
+  );
+
+  assert.equal(selection.eligible.length, 1);
+  assert.equal(selection.eligible[0].phone, "+522218626379");
+  assert.equal(selection.summary.exclusions.alreadyParticipating, 0);
+  assert.equal(selection.summary.exclusions.optedOut, 1);
+});
+
+test("can include paid participants without marketing consent for operational messages", async () => {
+  const rafflePrisma = {
+    ticketSale: {
+      findMany: async () => [
+        sale(
+          1,
+          "reservation-a",
+          "+522218626379",
+          10,
+          "2026-07-01T10:00:00.000Z",
+        ),
+        sale(
+          2,
+          "reservation-b",
+          "+15005550006",
+          10,
+          "2026-07-01T10:00:00.000Z",
+        ),
+        sale(
+          3,
+          "reservation-c",
+          "+50255555555",
+          10,
+          "2026-07-01T10:00:00.000Z",
+        ),
+      ],
+    },
+    raffleParticipationEvent: {
+      findMany: async () => [
+        {
+          participationId: "reservation-a",
+          createdAt: new Date("2026-07-01T11:00:00.000Z"),
+        },
+        {
+          participationId: "reservation-b",
+          createdAt: new Date("2026-07-01T12:00:00.000Z"),
+        },
+        {
+          participationId: "reservation-c",
+          createdAt: new Date("2026-07-01T13:00:00.000Z"),
+        },
       ],
     },
     rafflePrize: { findMany: async () => [] },

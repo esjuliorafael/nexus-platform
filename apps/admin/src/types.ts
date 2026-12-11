@@ -88,7 +88,12 @@ export interface Order {
     | "delivered"
     | "payment_review"
     | "not_completed";
-  fulfillmentStatus?: "PENDING" | "PAID" | "SHIPPED" | "DELIVERED" | "CANCELLED";
+  fulfillmentStatus?:
+    | "PENDING"
+    | "PAID"
+    | "SHIPPED"
+    | "DELIVERED"
+    | "CANCELLED";
   holdStatus?: string | null;
   expiresAt?: string | null;
   paymentMethod?: "TRANSFER" | "MERCADOPAGO" | string;
@@ -544,6 +549,9 @@ export type TemplateType =
   | "DRAW_REMINDER"
   | "DATE_CHANGE"
   | "RAFFLE_INVITATION"
+  | "RAFFLE_INVITATION_UPCOMING"
+  | "RAFFLE_INVITATION_OPEN"
+  | "RAFFLE_EARLY_ACCESS"
   | "PARTICIPANT_COUPON"
   | "RESULT_WINNER"
   | "RESULT_PARTICIPANTS"
@@ -777,6 +785,7 @@ export interface Raffle {
     | "UNAVAILABLE";
   earlyAccessEnabled: boolean;
   earlyAccessConfigured?: boolean;
+  earlyAccessCodeAvailable?: boolean;
   sharedParticipationEnabled?: boolean;
   sharedParticipationActivatedAt?: string | null;
   sharedParticipationPrizePolicy?: string | null;
@@ -832,9 +841,7 @@ export type RaffleParticipationStatus =
   | "PAYMENT_REVIEW"
   | "NOT_COMPLETED";
 
-export type RaffleFinancialStatus = "RECOGNIZED"
-  | "NOT_RECOGNIZED"
-  | "MIXED";
+export type RaffleFinancialStatus = "RECOGNIZED" | "NOT_RECOGNIZED" | "MIXED";
 
 export type RaffleParticipationOrigin =
   | "PARTICIPANT"
@@ -1305,6 +1312,7 @@ export interface RaffleInvitationRecipient {
 
 export interface RaffleInvitationCampaign {
   id: string;
+  invitationType: "LEGACY" | "UPCOMING" | "OPEN" | "EARLY_ACCESS";
   audienceId: string | null;
   audienceName: string;
   frequencyWindowDays: number;
@@ -1321,6 +1329,7 @@ export interface RaffleInvitationCampaign {
 
 export interface RaffleInvitationOverview {
   raffleId: number;
+  invitationType: "UPCOMING" | "OPEN" | "EARLY_ACCESS" | null;
   audience: {
     id: string | null;
     name: string;
