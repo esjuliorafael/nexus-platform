@@ -47,6 +47,8 @@ import {
 } from "../../../services/whatsapp/whatsapp-cloud-template.service";
 import {
   buildCloudTemplateDefinitionSnapshot,
+  consolidateCloudTemplateVersions,
+  getCloudTemplateEventVersionReferences,
   recordCloudTemplateAuditEvent,
   recordCloudTemplateStatusTransition,
 } from "../../../services/whatsapp/whatsapp-cloud-template-audit.service";
@@ -894,23 +896,12 @@ export async function kapsoPilotAdminRoutes(server: FastifyInstance) {
         orderBy: { createdAt: "desc" },
         take: 500,
       });
-      const knownVersion = versionEvents.some((event) => {
-        if (
-          event.templateName === body.templateName &&
-          (event.contentHash === body.contentHash ||
-            event.nextContentHash === body.contentHash)
-        ) {
-          return true;
-        }
-        const metadata =
-          event.metadata && typeof event.metadata === "object" && !Array.isArray(event.metadata)
-            ? (event.metadata as Record<string, unknown>)
-            : {};
-        return (
-          metadata.previousTemplateName === body.templateName &&
-          metadata.previousContentHash === body.contentHash
+      const knownVersion = versionEvents
+        .flatMap(getCloudTemplateEventVersionReferences)
+        .some((reference) =>
+          reference.templateName === body.templateName &&
+          reference.contentHash === body.contentHash,
         );
-      });
       if (!knownVersion) {
         return reply.status(409).send({
           message: "Nexus no tiene un registro de esta versión. Sincroniza primero su historial antes de eliminarla.",
@@ -1277,71 +1268,23 @@ export async function kapsoPilotAdminRoutes(server: FastifyInstance) {
               .map((event) => event.templateName)
               .filter((name): name is string => Boolean(name)),
           );
-          const knownVersions = new Map<string, {
-            templateName: string;
-            contentHash: string | null;
-            templateId: string | null;
-            languageCode: string;
-            lastSeenAt: Date;
-          }>();
-          const addKnownVersion = (version: {
-            templateName?: unknown;
-            contentHash?: unknown;
-            templateId?: unknown;
-            languageCode?: unknown;
-            observedAt: Date;
-          }) => {
-            const templateName = String(version.templateName || "").trim();
-            if (!templateName) return;
-            const contentHash = String(version.contentHash || "").trim() || null;
-            const key = `${templateName}|${contentHash || ""}`;
-            if (!knownVersions.has(key)) {
-              knownVersions.set(key, {
-                templateName,
-                contentHash,
-                templateId: String(version.templateId || "").trim() || null,
-                languageCode: String(version.languageCode || "es_MX"),
-                lastSeenAt: version.observedAt,
-              });
-            }
-          };
-          for (const event of historyEvents) {
-            addKnownVersion({
-              templateName: event.templateName,
-              contentHash: event.contentHash || event.nextContentHash,
-              templateId: event.templateId,
-              languageCode: event.languageCode,
-              observedAt: event.createdAt,
-            });
-            const metadata =
-              event.metadata && typeof event.metadata === "object" && !Array.isArray(event.metadata)
-                ? (event.metadata as Record<string, unknown>)
-                : {};
-            addKnownVersion({
-              templateName: metadata.previousTemplateName,
-              contentHash: metadata.previousContentHash,
-              observedAt: event.createdAt,
-            });
-            addKnownVersion({
-              templateName: metadata.nextTemplateName,
-              contentHash: metadata.nextContentHash,
-              observedAt: event.createdAt,
+          const references = historyEvents.flatMap(getCloudTemplateEventVersionReferences);
+          if (mapping) {
+            references.push({
+              templateName: mapping.templateName,
+              contentHash: mapping.contentHash,
+              templateId: mapping.templateId,
+              languageCode: mapping.languageCode,
+              observedAt: mapping.updatedAt,
             });
           }
-          addKnownVersion({
-            templateName: mapping?.templateName,
-            contentHash: mapping?.contentHash,
-            templateId: mapping?.templateId,
-            languageCode: mapping?.languageCode,
-            observedAt: mapping?.updatedAt || new Date(),
-          });
           for (const item of candidates.filter(
             (candidateItem) =>
               candidateItem.scope === source.scope &&
               candidateItem.type === source.type &&
               candidateItem.variant === source.variant,
           )) {
-            addKnownVersion({
+            references.push({
               templateName: item.templateName,
               contentHash: item.contentHash,
               templateId: item.templateId,
@@ -1349,7 +1292,7 @@ export async function kapsoPilotAdminRoutes(server: FastifyInstance) {
               observedAt: item.updatedAt,
             });
           }
-          versions = Array.from(knownVersions.values())
+          versions = consolidateCloudTemplateVersions(references)
             .map((version) => {
               const remoteVersion = findCloudTemplateInCatalog(
                 remoteTemplates,
@@ -1374,6 +1317,7 @@ export async function kapsoPilotAdminRoutes(server: FastifyInstance) {
               let deleteBlockedReason: string | null = null;
               if (isActive) deleteBlockedReason = "Versión activa";
               else if (isCandidate) deleteBlockedReason = "Candidata en Nexus";
+              else if (version.hasConflictingHashes) deleteBlockedReason = "El historial contiene hashes distintos para esta versión";
               else if (!remoteChecked) deleteBlockedReason = "Estado remoto sin verificar";
               else if (!remoteVersion) deleteBlockedReason = "Ya no aparece en Kapso";
               else if (activeHealth !== "HEALTHY") deleteBlockedReason = "Activa otra versión aprobada para habilitar la limpieza";

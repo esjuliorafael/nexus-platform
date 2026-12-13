@@ -1273,7 +1273,7 @@ export const PrincipalChannelView: React.FC<PrincipalChannelViewProps> = ({
                       <p className="text-label font-bold text-text-main">{status?.label || ownerKey}</p>
                       {versions.map((version: any) => (
                         <div
-                          key={`${version.templateName}-${version.contentHash || "unknown"}`}
+                          key={version.templateName}
                           className="flex flex-col border-t border-border-main sm:flex-row sm:items-center sm:justify-between"
                           style={{ gap: "var(--space-sm)", paddingTop: "var(--space-sm)" }}
                         >
@@ -1283,7 +1283,7 @@ export const PrincipalChannelView: React.FC<PrincipalChannelViewProps> = ({
                             </p>
                             <div className="flex flex-wrap items-center" style={{ gap: "var(--space-xs)", marginTop: "var(--space-xs)" }}>
                               <span className="text-label text-text-muted" title={version.contentHash || ""}>
-                                Hash: {version.contentHash ? String(version.contentHash).slice(0, 8) : "Sin registro"}
+                                Hash: {version.contentHash ? String(version.contentHash).slice(0, 8) : version.hasConflictingHashes ? "En conflicto" : "Sin registro"}
                               </span>
                               <span className="text-label text-text-muted">
                                 {version.remoteExists

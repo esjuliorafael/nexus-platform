@@ -24,6 +24,8 @@ import {
 import { getInitialWhatsappLogStatus } from "../src/services/whatsapp/whatsapp-send.service";
 import {
   buildCloudTemplateDefinitionSnapshot,
+  consolidateCloudTemplateVersions,
+  getCloudTemplateEventVersionReferences,
   findRemoteCloudTemplateForAudit,
   getCloudTemplateAuditDelayMs,
   getCloudTemplateStatusEventType,
@@ -35,6 +37,55 @@ import {
   kapsoClient,
   listKapsoTemplateCatalogCached,
 } from "../src/services/kapso/kapso.client";
+
+test("merges active and historical template references using their recorded hashes", () => {
+  const createdAt = new Date("2026-12-13T12:00:00Z");
+  const older = new Date("2026-12-12T12:00:00Z");
+  const events = [
+    {
+      templateName: "instructions_new",
+      contentHash: null,
+      previousContentHash: "old-hash",
+      nextContentHash: "new-hash",
+      metadata: {
+        previousTemplateName: "instructions_old",
+        nextTemplateName: "instructions_new",
+      },
+      createdAt,
+    },
+    { templateName: "instructions_old", templateId: "old-id", languageCode: "es_MX", createdAt: older },
+    { templateName: "instructions_new", templateId: "new-id", createdAt: older },
+  ];
+  const versions = consolidateCloudTemplateVersions(
+    events.flatMap(getCloudTemplateEventVersionReferences),
+  );
+  assert.deepEqual(versions.map(({ templateName, contentHash, templateId }) => ({
+    templateName, contentHash, templateId,
+  })), [
+    { templateName: "instructions_new", contentHash: "new-hash", templateId: "new-id" },
+    { templateName: "instructions_old", contentHash: "old-hash", templateId: "old-id" },
+  ]);
+  assert.ok(versions.every(version => version.lastSeenAt === createdAt));
+});
+
+test("keeps a single row for legacy, unknown and conflicting template references", () => {
+  const createdAt = new Date("2026-12-13T12:00:00Z");
+  const versions = consolidateCloudTemplateVersions([
+    ...getCloudTemplateEventVersionReferences({
+      templateName: "unknown", createdAt,
+      metadata: { previousTemplateName: "legacy", previousContentHash: "legacy-hash" },
+    }),
+    { templateName: "unknown", observedAt: createdAt },
+    { templateName: "conflict", contentHash: "first", observedAt: createdAt },
+    { templateName: "conflict", contentHash: "second", observedAt: createdAt },
+  ]);
+  assert.equal(versions.length, 3);
+  assert.equal(versions.find(version => version.templateName === "legacy")?.contentHash, "legacy-hash");
+  assert.equal(versions.find(version => version.templateName === "unknown")?.contentHash, null);
+  const conflict = versions.find(version => version.templateName === "conflict");
+  assert.equal(conflict?.contentHash, null);
+  assert.equal(conflict?.hasConflictingHashes, true);
+});
 
 test("requires explicit classification and preserves provider order", () => {
   const kapsoFirst = new Set([

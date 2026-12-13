@@ -9,6 +9,84 @@ import { listKapsoTemplateCatalogCached } from "../kapso/kapso.client";
 
 type AuditClient = Pick<typeof storePrisma, "whatsappCloudTemplateEvent">;
 
+type CloudTemplateVersionReference = {
+  templateName?: string | null;
+  contentHash?: string | null;
+  templateId?: string | null;
+  languageCode?: string | null;
+  observedAt: Date;
+};
+
+type CloudTemplateVersionEvent = Omit<CloudTemplateVersionReference, "observedAt"> & {
+  previousContentHash?: string | null;
+  nextContentHash?: string | null;
+  metadata?: unknown;
+  createdAt: Date;
+};
+
+export function getCloudTemplateEventVersionReferences(
+  event: CloudTemplateVersionEvent,
+): CloudTemplateVersionReference[] {
+  const metadata = event.metadata && typeof event.metadata === "object" && !Array.isArray(event.metadata)
+    ? (event.metadata as Record<string, unknown>)
+    : {};
+  const readString = (value: unknown) => typeof value === "string" ? value : null;
+  return [
+    {
+      templateName: event.templateName,
+      contentHash: event.contentHash || event.nextContentHash,
+      templateId: event.templateId,
+      languageCode: event.languageCode,
+      observedAt: event.createdAt,
+    },
+    {
+      templateName: readString(metadata.previousTemplateName),
+      contentHash: event.previousContentHash || readString(metadata.previousContentHash),
+      observedAt: event.createdAt,
+    },
+    {
+      templateName: readString(metadata.nextTemplateName),
+      contentHash: event.nextContentHash || readString(metadata.nextContentHash),
+      observedAt: event.createdAt,
+    },
+  ];
+}
+
+export function consolidateCloudTemplateVersions(references: CloudTemplateVersionReference[]) {
+  const byName = new Map<string, {
+    templateName: string;
+    hashes: Set<string>;
+    templateId: string | null;
+    languageCode: string | null;
+    lastSeenAt: Date;
+  }>();
+  const newestFirst = [...references].sort(
+    (left, right) => right.observedAt.getTime() - left.observedAt.getTime(),
+  );
+  for (const reference of newestFirst) {
+    const templateName = reference.templateName?.trim();
+    if (!templateName) continue;
+    const version = byName.get(templateName) || {
+      templateName,
+      hashes: new Set<string>(),
+      templateId: null,
+      languageCode: null,
+      lastSeenAt: reference.observedAt,
+    };
+    const hash = reference.contentHash?.trim();
+    if (hash) version.hashes.add(hash);
+    version.templateId ||= reference.templateId?.trim() || null;
+    version.languageCode ||= reference.languageCode?.trim() || null;
+    byName.set(templateName, version);
+  }
+  return Array.from(byName.values(), ({ hashes, languageCode, ...version }) => ({
+    ...version,
+    languageCode: languageCode || "es_MX",
+    contentHash: hashes.size === 1 ? Array.from(hashes)[0] : null,
+    hasConflictingHashes: hashes.size > 1,
+  }));
+}
+
 const cloudTemplateAuditIntervalMs = 15 * 60_000;
 const cloudTemplateAuditMaxRetryMs = 4 * 60 * 60_000;
 
