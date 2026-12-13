@@ -75,6 +75,7 @@ const scheduleSubscription = async (subscription: SchedulableSubscription) => {
     {
       jobId,
       delay: Math.max(0, startsAt - now),
+      priority: 1,
     },
   );
 

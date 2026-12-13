@@ -14,6 +14,7 @@ export type WhatsappJobRouting = {
   forceTextOnly?: boolean;
   fallbackDepth?: number;
   sourceJobId?: string;
+  sourceNoticeTimestamp?: number;
   /** @deprecated Use forceProvider instead. */
   forceEvolution?: boolean;
   fallbackOfMessageId?: string;
@@ -77,6 +78,7 @@ export type WhatsappJobData = (
     }
   | {
       kind: "order-reminder";
+      deadline?: string;
       orderId: string;
       recipientPhone: string;
       orderKind: OrderKind;
@@ -104,6 +106,7 @@ export type WhatsappJobData = (
     }
   | {
       kind: "reservation-reminder";
+      deadline?: string;
       ticketSaleIds: number[];
       recipientPhone: string;
       timeRemaining: string;
@@ -157,6 +160,7 @@ export type WhatsappJobData = (
     }
   | {
       kind: "raffle-participant-coupon";
+      compensation?: boolean;
       campaignRecipientId: string;
       recipientPhone: string;
     }
@@ -181,6 +185,12 @@ export type WhatsappJobData = (
       requiresMarketingConsent: boolean;
     }
   | {
+      kind: "store-payment-instructions";
+      noticeLogId: number;
+      orderId: string;
+      recipientPhone: string;
+    }
+  | {
       kind: "store-payment-recovery";
       holdId: string;
       recoveryToken: string;
@@ -200,8 +210,8 @@ export const whatsappQueue = new Queue<WhatsappJobData>(
   {
     connection,
     defaultJobOptions: {
-      attempts: 3,
-      backoff: { type: "exponential", delay: 5000 },
+      attempts: 5,
+      backoff: { type: "communication-policy" },
       removeOnComplete: 100,
       // Disconnected instances are recovered after Evolution reports them open again.
       removeOnFail: 5000,

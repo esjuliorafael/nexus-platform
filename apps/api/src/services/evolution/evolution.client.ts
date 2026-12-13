@@ -68,7 +68,9 @@ async function evRequest<T>(
   });
   if (!res.ok) {
     const text = await res.text();
-    throw new Error(`Evolution API ${res.status}: ${text}`);
+    throw Object.assign(new Error(`Evolution API ${res.status}: ${text}`), {
+      statusCode: res.status,
+    });
   }
   return res.json() as Promise<T>;
 }

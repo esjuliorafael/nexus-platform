@@ -5,6 +5,7 @@ import { rafflePrisma } from "@nexus/db/raffle";
 import { whatsappQueue } from "./whatsapp.queue";
 import type { OrderKind, OrderItemPurpose } from "../services/evolution/channel.resolver";
 import { queueName } from "./queue-name";
+import { canRemind, formatTimeRemaining, paymentReminderAt } from "../services/whatsapp/communication-schedule";
 
 const REDIS_URL = process.env.REDIS_URL || "redis://127.0.0.1:6379";
 const connection = new IORedis(REDIS_URL, { maxRetriesPerRequest: null });
@@ -51,7 +52,7 @@ export const reservationReminderWorker = new Worker<ReservationReminderJobData>(
 
       if (!order || order.status !== "PENDING" || !order.expiresAt) return;
       if (Math.abs(order.expiresAt.getTime() - expectedExpiresAt.getTime()) > 60_000) return;
-      if (order.expiresAt.getTime() <= Date.now()) return;
+      if (!canRemind(order.createdAt.getTime(), order.expiresAt.getTime())) return;
 
       const products = order.items.map((item) => item.product);
       const birds = products.filter((product) => product.type === "BIRD");
@@ -74,7 +75,8 @@ export const reservationReminderWorker = new Worker<ReservationReminderJobData>(
         recipientPhone: order.customerPhone,
         orderKind,
         timeRemaining: formatTimeRemaining(order.expiresAt),
-      });
+        deadline: order.expiresAt.toISOString(),
+      }, {jobId: getOrderReminderJobId(order.id, order.expiresAt)});
 
       return;
     }
@@ -90,7 +92,7 @@ export const reservationReminderWorker = new Worker<ReservationReminderJobData>(
       include: { raffle: true },
     });
 
-    if (sales.length === 0) return;
+    if (!sales.length || !canRemind(sales[0].createdAt.getTime(), expectedReleaseAt.getTime())) return;
 
     const participationId = sales[0].reservationId || `sale-${sales[0].id}`;
     const newerRestoration = await rafflePrisma.raffleParticipationEvent.findFirst({
@@ -118,7 +120,8 @@ export const reservationReminderWorker = new Worker<ReservationReminderJobData>(
       ticketSaleIds: sales.map((sale) => sale.id),
       recipientPhone: sales[0].customerPhone,
       timeRemaining: formatTimeRemaining(expectedReleaseAt),
-    });
+      deadline: expectedReleaseAt.toISOString(),
+    }, {jobId: `reservation-reminder-${Math.min(...sales.map(sale => sale.id))}-${expectedReleaseAt.getTime()}`});
   },
   { connection },
 );
@@ -131,8 +134,14 @@ export const getReminderDelayMs = (
   if (releaseHours <= 0 || reminderHoursBefore <= 0) return null;
   if (reminderHoursBefore >= releaseHours) return null;
 
-  return Math.round((releaseHours - reminderHoursBefore) * 3600 * 1000);
+  const now = Date.now();
+  return getRaffleReminderDelay(new Date(now + releaseHours * 3600000), reminderHoursBefore, now);
 };
+
+export function getRaffleReminderDelay(expiry: Date, beforeHours: number, start = Date.now()) {
+  const at = paymentReminderAt(start, expiry.getTime(), beforeHours);
+  return at === null ? 0 : Math.max(0, at - Date.now());
+}
 
 export const reconcilePendingOrderReminders = async (limit = 200) => {
   const settings = await storePrisma.setting.findMany({
@@ -162,7 +171,7 @@ export const reconcilePendingOrderReminders = async (limit = 200) => {
       paymentMethod: "TRANSFER",
       expiresAt: { gt: now },
     },
-    select: { id: true, expiresAt: true },
+    select: { id: true, expiresAt: true, createdAt: true },
     orderBy: { expiresAt: "asc" },
     take: limit,
   });
@@ -199,10 +208,10 @@ export const reconcilePendingOrderReminders = async (limit = 200) => {
     const jobId = getOrderReminderJobId(order.id, order.expiresAt);
     if (await reservationReminderQueue.getJob(jobId)) continue;
 
-    const reminderAt = new Date(
-      order.expiresAt.getTime() - reminderHoursBefore * 3600 * 1000,
-    );
-    const delay = Math.max(0, reminderAt.getTime() - Date.now());
+    const reminderAt = paymentReminderAt(order.createdAt.getTime(), order.expiresAt.getTime(), reminderHoursBefore);
+    if (reminderAt === null) continue;
+    const delay = Math.max(0, reminderAt - Date.now());
+    if (!delay && !canRemind(order.createdAt.getTime(), order.expiresAt.getTime())) continue;
 
     await reservationReminderQueue.add(
       "order-reminder",
@@ -218,15 +227,3 @@ export const reconcilePendingOrderReminders = async (limit = 200) => {
 
   return { scanned: orders.length, scheduled };
 };
-
-function formatTimeRemaining(expiresAt: Date): string {
-  const remainingMs = Math.max(0, expiresAt.getTime() - Date.now());
-  const totalMinutes = Math.max(1, Math.ceil(remainingMs / 60000));
-
-  if (totalMinutes < 60) {
-    return `${totalMinutes} minuto${totalMinutes === 1 ? "" : "s"}`;
-  }
-
-  const hours = Math.ceil(totalMinutes / 60);
-  return `${hours} hora${hours === 1 ? "" : "s"}`;
-}

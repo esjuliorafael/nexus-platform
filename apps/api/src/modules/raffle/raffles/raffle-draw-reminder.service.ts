@@ -1,3 +1,4 @@
+import { assertRaffleCampaignReady } from "../../../services/whatsapp/campaign-preflight";
 import {
   Prisma,
   PrismaClient as RafflePrismaClient,
@@ -25,7 +26,6 @@ import {
 import { formatRaffleDeadline } from "../ticket-sales/raffle-reservation-expiration";
 
 const TEMPLATE_KEY = "whatsapp_global_raffle_draw_reminder";
-const DRAW_REMINDER_DISPATCH_INTERVAL_MS = 30_000;
 
 type RecipientDraft = {
   phone: string;
@@ -306,9 +306,7 @@ async function enqueue(
       },
       {
         jobId: `raffle-draw-reminder-${id}-${recipient.attempts + 1}`,
-        // Evolution is not a bulk-notification provider. Keep this operational
-        // reminder sequential so an active instance is not flooded in a burst.
-        delay: index * DRAW_REMINDER_DISPATCH_INTERVAL_MS,
+        priority: 1,
       },
     );
   }
@@ -558,6 +556,7 @@ export const raffleDrawReminderService = {
       buildRecipients(rafflePrisma, raffleId, kind),
       resolveTemplate(storePrisma, kind),
     ]);
+    await assertRaffleCampaignReady(kind);
     const existing = await rafflePrisma.raffleDrawReminderCampaign.findUnique({
       where: {
         raffleId_drawDate_kind: { raffleId, drawDate: raffle.drawDate!, kind },
@@ -705,6 +704,7 @@ export const raffleDrawReminderService = {
     if (scheduledFor >= raffle.drawDate)
       throw new Error("RAFFLE_DRAW_REMINDER_SCHEDULE_AFTER_DRAW");
 
+    await assertRaffleCampaignReady(kind);
     const existing = await rafflePrisma.raffleDrawReminderCampaign.findUnique({
       where: {
         raffleId_drawDate_kind: { raffleId, drawDate: raffle.drawDate, kind },
@@ -841,6 +841,7 @@ export const raffleDrawReminderService = {
       await enqueueScheduledDispatch(campaign.id, campaign.scheduledFor);
       return campaign;
     }
+    await assertRaffleCampaignReady(campaign.kind);
     if (campaign.recipients.length > 0) return resume(rafflePrisma, campaign);
 
     const [{ raffle, recipients }, templates] = await Promise.all([

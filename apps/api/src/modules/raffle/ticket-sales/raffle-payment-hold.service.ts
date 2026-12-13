@@ -5,7 +5,7 @@ import {
   WhatsappMarketingConsentSource,
 } from "@prisma/client-store";
 import { paymentHoldReleaseQueue } from "../../../queues/payment-hold-release.queue";
-import { reservationReminderQueue } from "../../../queues/reservation-reminder.queue";
+import { getRaffleReminderDelay, reservationReminderQueue } from "../../../queues/reservation-reminder.queue";
 import { ticketReleaseQueue } from "../../../queues/ticket-release.queue";
 import { whatsappQueue } from "../../../queues/whatsapp.queue";
 import { customerPhoneIdentity } from "../../../utils/customer-phone";
@@ -420,10 +420,7 @@ export const rafflePaymentHoldService = {
           { ticketSaleIds: saleIds, expectedReleaseAt: expiresAt.toISOString() },
           { delay: Math.max(0, expiresAt.getTime() - Date.now()) },
         );
-        const reminderDelay = Math.max(
-          0,
-          expiresAt.getTime() - Date.now() - reminderHoursBefore * 3_600_000,
-        );
+        const reminderDelay = getRaffleReminderDelay(expiresAt, reminderHoursBefore);
         if (reminderActive && reminderDelay) {
           await reservationReminderQueue.add(
             "raffle-reminder",

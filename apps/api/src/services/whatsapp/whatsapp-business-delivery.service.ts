@@ -1,4 +1,5 @@
 import { storePrisma } from "@nexus/db/store";
+import { getWhatsappPolicyEntry } from "./communication-policy";
 import type { ChannelConfig } from "../evolution/channel.resolver";
 import type { EvolutionInstance } from "../evolution/evolution.types";
 import {
@@ -28,6 +29,7 @@ import {
   resolveWhatsappProviderPriority,
 } from "./whatsapp-delivery-policy";
 import type { WhatsappProviderKind } from "./whatsapp-provider.types";
+import type { StoreReservationNotice } from "../../modules/store/orders/store-payment-instructions-policy";
 import { sendWhatsappAndLog } from "./whatsapp-send.service";
 import { whatsappCustomerServiceWindowService } from "./whatsapp-customer-service-window.service";
 import {
@@ -66,6 +68,7 @@ export type SendBusinessWhatsappParams = {
   forceProvider?: WhatsappProviderKind;
   kapsoEnabled?: boolean;
   requiredCloudVariant?: CloudTemplateVariant;
+  storeReservationNotice?: StoreReservationNotice;
 };
 
 const renderBusinessTemplate = (
@@ -161,9 +164,11 @@ async function resolveActiveTemplateContent(
   };
 }
 
-function getBusinessProviderPriority(params: SendBusinessWhatsappParams) {
+export function getBusinessProviderPriority(params: Pick<SendBusinessWhatsappParams,
+  "preferredChannel" | "principal" | "type" | "kapsoEnabled" | "forceProvider" | "requiredCloudVariant"
+>) {
   if (params.requiredCloudVariant) return ["KAPSO"] as const;
-  return resolveWhatsappProviderPriority({
+  const priority = resolveWhatsappProviderPriority({
     type: params.type,
     forceProvider: params.forceProvider,
     kapsoEnabled: params.kapsoEnabled,
@@ -171,6 +176,16 @@ function getBusinessProviderPriority(params: SendBusinessWhatsappParams) {
       params.preferredChannel?.deliveryStrategy ||
       params.principal.deliveryStrategy,
   });
+  if (params.forceProvider || getWhatsappPolicyEntry(params.type).rule.category !== "PROMOTIONAL") return priority;
+  // A campaign may fall back to Principal, but not to a different provider.
+  const hasCloudRoute = [params.preferredChannel, params.principal].some(
+    channel => channel && (channel.provider === "KAPSO" ||
+      channel.deliveryStrategy === "KAPSO_PREFERRED" ||
+      channel.kapsoPhoneNumberId || channel.kapsoBusinessAccountId),
+  );
+  return priority[0] === "KAPSO" && hasCloudRoute
+    ? ["KAPSO"] as const
+    : ["EVOLUTION"] as const;
 }
 
 function getPolicyRouting(params: SendBusinessWhatsappParams) {
@@ -178,6 +193,7 @@ function getPolicyRouting(params: SendBusinessWhatsappParams) {
   return {
     policyClass: policy.classification,
     providerPriority: getBusinessProviderPriority(params),
+    storeReservationNotice: params.storeReservationNotice,
   };
 }
 
@@ -240,6 +256,7 @@ async function sendKapso(params: {
   if (
     !approvedTemplate &&
     activeContent.variant !== "LEGACY" &&
+    getWhatsappPolicyEntry(params.delivery.type).rule.category !== "PROMOTIONAL" &&
     !params.delivery.requiredCloudVariant
   ) {
     const legacyContent =

@@ -1,8 +1,17 @@
 import { storePrisma } from "@nexus/db/store";
 import type { PrismaClient as StorePrismaClient } from "@prisma/client-store";
-import { customerPhoneCandidates, normalizeCustomerPhone } from "../../../utils/customer-phone";
+import {
+  customerPhoneCandidates,
+  normalizeCustomerPhone,
+} from "../../../utils/customer-phone";
 import type { ChannelConfig } from "../../../services/evolution/channel.resolver";
 import type { WhatsappTransport } from "../../../services/whatsapp/whatsapp-provider.types";
+import {
+  canSendStorePaymentInstructions,
+  hasStorePaymentDestination,
+  storePaymentInstructionTrigger,
+} from "./store-payment-instructions-policy";
+import type { WhatsappJobData } from "../../../queues/whatsapp.queue";
 import {
   buildCanonicalCloudTemplateSources,
   getCanonicalCloudTemplateSettingKey,
@@ -77,6 +86,113 @@ const formatAmount = (value: unknown) =>
 const renderTemplate = (content: string, values: Record<string, string>) =>
   content.replace(/\{\{([a-z][a-z0-9_]*)\}\}/g, (_, key) => values[key] ?? "");
 
+export function buildStorePaymentInstructions(
+  order: StorePaymentOrder,
+  phone: string,
+  bankInfo: StoreBankInfo,
+  orderUrl: string,
+): StorePaymentInstructions {
+  return {
+    order,
+    phone,
+    bankInfo,
+    values: {
+      order_id: String(order.id),
+      amount: formatAmount(
+        Math.max(0, Number(order.total) - Number(order.paidAmount || 0)),
+      ),
+      bank_name: bankInfo.bank || "",
+      bank_beneficiary: bankInfo.beneficiary || "",
+      bank_account: bankInfo.accountNumber || "",
+      bank_clabe: bankInfo.clabe || "",
+      bank_card: bankInfo.card || "",
+      time_store: formatRemainingTime(order.expiresAt),
+      order_url: orderUrl,
+    },
+  };
+}
+
+export async function prepareAutomaticStorePaymentInstructions(
+  data: Extract<WhatsappJobData, { kind: "store-payment-instructions" }>,
+) {
+  const source = await storePrisma.whatsappMessageLog.findUnique({
+    where: { id: data.noticeLogId },
+  });
+  if (!source || source.orderId !== data.orderId) return null;
+  const trigger = storePaymentInstructionTrigger(source, source.status);
+  if (!trigger || trigger.data.recipientPhone !== data.recipientPhone)
+    return null;
+  const orderId = Number(data.orderId);
+  const [order, newerRestoration, existingDelivery] = await Promise.all([
+    storePrisma.order.findUnique({
+      where: { id: orderId },
+      include: { items: true },
+    }),
+    storePrisma.orderEvent.findFirst({
+      where: {
+        orderId,
+        eventType: "RESTORED",
+        createdAt: { gt: new Date(trigger.notice.sourceTimestamp) },
+      },
+      select: { id: true },
+    }),
+    storePrisma.whatsappMessageLog.findFirst({
+      where: {
+        orderId: data.orderId,
+        status: { in: ["pending", "sent", "server_ack", "delivered", "read"] },
+        OR: [
+          { jobId: trigger.jobId, templateUsed: "store_payment_instructions" },
+          // Preserve the manual backup without sending a second copy during the wait.
+          {
+            jobId: null,
+            templateUsed: {
+              in: [
+                "store_payment_instructions",
+                "store_payment_instructions_fallback",
+              ],
+            },
+            sentAt: { gte: source.sentAt },
+            recipientPhone: {
+              in: customerPhoneCandidates(data.recipientPhone),
+            },
+          },
+        ],
+      },
+      select: { id: true },
+    }),
+  ]);
+  if (
+    !order ||
+    newerRestoration ||
+    existingDelivery ||
+    !canSendStorePaymentInstructions(
+      order,
+      data.recipientPhone,
+      trigger.notice.expiresAt,
+    )
+  )
+    return null;
+  const bank = await getStoreBankInfo(order.items);
+  if (!bank || !hasStorePaymentDestination(bank)) {
+    throw new Error(
+      "No hay datos bancarios completos para enviar las instrucciones de esta orden.",
+    );
+  }
+  const access = await createStoreOrderAccess({
+    orderId,
+    phone: data.recipientPhone,
+  });
+  return {
+    orderKind: trigger.notice.orderKind,
+    instructions: buildStorePaymentInstructions(
+      order,
+      data.recipientPhone,
+      bank,
+      access.url,
+    ),
+  };
+}
+
 function paymentCommand(value: string) {
   const match = PAYMENT_COMMAND.exec(normalizeText(value));
   return match ? { orderId: match[1] ? Number(match[1]) : null } : null;
@@ -146,7 +262,9 @@ export async function handleStoreWhatsappMessage(params: {
       reply: `Encontramos varias órdenes pendientes de pago: ${orders
         .slice(0, 5)
         .map((candidate) => `#${candidate.id}`)
-        .join(", ")}. Responde PAGOS <número de orden> para recibir la información correspondiente. ℹ️`,
+        .join(
+          ", ",
+        )}. Responde PAGOS <número de orden> para recibir la información correspondiente. ℹ️`,
     };
   }
 
@@ -158,10 +276,11 @@ export async function handleStoreWhatsappMessage(params: {
   }
 
   const bankInfo = await getStoreBankInfo(order.items);
-  if (!bankInfo) {
+  if (!bankInfo || !hasStorePaymentDestination(bankInfo)) {
     return {
       handled: true,
-      reply: "No pudimos recuperar la información bancaria en este momento. Escríbenos nuevamente más tarde. ⚠️",
+      reply:
+        "No pudimos recuperar la información bancaria en este momento. Escríbenos nuevamente más tarde. ⚠️",
     };
   }
 
@@ -171,29 +290,20 @@ export async function handleStoreWhatsappMessage(params: {
   } catch {
     return {
       handled: true,
-      reply: "No pudimos preparar el acceso privado de tu orden en este momento. Escríbenos nuevamente más tarde. ⚠️",
+      reply:
+        "No pudimos preparar el acceso privado de tu orden en este momento. Escríbenos nuevamente más tarde. ⚠️",
     };
   }
 
   return {
     handled: true,
     reply: null,
-    paymentInstructions: {
+    paymentInstructions: buildStorePaymentInstructions(
       order,
       phone,
       bankInfo,
-      values: {
-        order_id: String(order.id),
-        amount: formatAmount(Math.max(0, Number(order.total) - Number(order.paidAmount || 0))),
-        bank_name: bankInfo.bank || "",
-        bank_beneficiary: bankInfo.beneficiary || "",
-        bank_account: bankInfo.accountNumber || "",
-        bank_clabe: bankInfo.clabe || "",
-        bank_card: bankInfo.card || "",
-        time_store: formatRemainingTime(order.expiresAt),
-        order_url: access.url,
-      },
-    },
+      access.url,
+    ),
   };
 }
 
@@ -211,11 +321,10 @@ async function getPaymentInstructionsTemplate() {
   const values = Object.fromEntries(
     settings.map((setting) => [setting.key, setting.value || ""]),
   );
-  const simplified = buildCanonicalCloudTemplateSources(
-    values,
-    ["STORE"],
-    "SIMPLIFIED",
-  ).find((source) => source.type === "PAYMENT_INSTRUCTIONS")?.content || "";
+  const simplified =
+    buildCanonicalCloudTemplateSources(values, ["STORE"], "SIMPLIFIED").find(
+      (source) => source.type === "PAYMENT_INSTRUCTIONS",
+    )?.content || "";
   const legacy = values[key] || "";
   return {
     sourceContent: legacy || simplified,
@@ -223,35 +332,55 @@ async function getPaymentInstructionsTemplate() {
   };
 }
 
-export async function sendStorePaymentInstructions(params: {
+type Delivery = {
   paymentInstructions: StorePaymentInstructions;
   preferredChannel?: ChannelConfig | null;
   principal: PrincipalWhatsappConfig;
-  fallbackTransport: WhatsappTransport;
   kapsoEnabled?: boolean;
-}) {
-  const template = await getPaymentInstructionsTemplate();
+  jobId?: string;
+  attempt?: number;
+  forceProvider?: WhatsappTransport["provider"];
+};
+
+export async function deliverStorePaymentInstructions(
+  params: Delivery,
+  template?: Awaited<ReturnType<typeof getPaymentInstructionsTemplate>>,
+) {
+  template ??= await getPaymentInstructionsTemplate();
   const values = params.paymentInstructions.values;
   const renderedText = renderTemplate(template.sourceContent, values);
+  return sendBusinessWhatsappNotification({
+    preferredChannel: params.preferredChannel,
+    principal: params.principal,
+    scope: "STORE",
+    type: "PAYMENT_INSTRUCTIONS",
+    sourceContent: template.sourceContent,
+    legacySourceContent: template.legacySourceContent,
+    renderedText,
+    values,
+    recipientPhone: params.paymentInstructions.phone,
+    templateName: "store_payment_instructions",
+    orderId: String(params.paymentInstructions.order.id),
+    kapsoEnabled: params.kapsoEnabled,
+    jobId: params.jobId,
+    attempt: params.attempt,
+    forceProvider: params.forceProvider,
+  });
+}
+
+export async function sendStorePaymentInstructions(
+  params: Delivery & {
+    fallbackTransport: WhatsappTransport;
+  },
+) {
+  const template = await getPaymentInstructionsTemplate();
+  const renderedText = renderTemplate(
+    template.sourceContent,
+    params.paymentInstructions.values,
+  );
   let sent = false;
   try {
-    sent = await sendBusinessWhatsappNotification({
-      preferredChannel: params.preferredChannel,
-      principal: params.principal,
-      scope: "STORE",
-      type: "PAYMENT_INSTRUCTIONS",
-      sourceContent: template.sourceContent,
-      legacySourceContent: template.legacySourceContent,
-      renderedText,
-      principalSourceContent: template.sourceContent,
-      principalLegacySourceContent: template.legacySourceContent,
-      principalRenderedText: renderedText,
-      values,
-      recipientPhone: params.paymentInstructions.phone,
-      templateName: "store_payment_instructions",
-      orderId: String(params.paymentInstructions.order.id),
-      kapsoEnabled: params.kapsoEnabled,
-    });
+    sent = await deliverStorePaymentInstructions(params, template);
   } catch (error: any) {
     console.error(
       "[Store payment instructions] business delivery failed:",

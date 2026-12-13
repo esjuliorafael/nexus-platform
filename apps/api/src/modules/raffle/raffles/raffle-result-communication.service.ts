@@ -1,3 +1,4 @@
+import { assertRaffleCampaignReady } from "../../../services/whatsapp/campaign-preflight";
 import {
   Prisma,
   PrismaClient as RafflePrismaClient,
@@ -43,7 +44,6 @@ const TEMPLATE_CONFIG = {
 } as const;
 
 // Result communications should reach participants promptly without creating a burst.
-const RESULT_CAMPAIGN_RECIPIENT_DELAY_MS = 5_000;
 
 async function reconcileKapsoResultLogs(
   storePrisma: StorePrismaClient,
@@ -377,7 +377,7 @@ async function enqueueRecipients(
       },
       {
         jobId: `raffle-result-${recipientId}-${recipient.attempts + 1}`,
-        delay: index * RESULT_CAMPAIGN_RECIPIENT_DELAY_MS,
+        priority: 1,
       },
     );
   }
@@ -580,6 +580,7 @@ export const raffleResultCommunicationService = {
       },
       include: { recipients: true },
     });
+    await assertRaffleCampaignReady(audience === "WINNERS" ? "RESULT_WINNER" : "RESULT_PARTICIPANTS");
     if (existing) return resumeResultCampaign(rafflePrisma, existing);
 
     const templates = await resolveTemplateSnapshot(storePrisma, audience);
@@ -691,6 +692,7 @@ export const raffleResultCommunicationService = {
           ) === "FAILED"),
     );
     if (!retryable.length) throw new Error("NO_RETRYABLE_RECIPIENTS");
+    await assertRaffleCampaignReady(campaign.audience === "WINNERS" ? "RESULT_WINNER" : "RESULT_PARTICIPANTS");
     await rafflePrisma.raffleResultRecipient.updateMany({
       where: { id: { in: retryable.map((recipient) => recipient.id) } },
       data: {

@@ -172,6 +172,7 @@ async function isJobStillRelevant(data: WhatsappJobData) {
 
   if (
     data.kind === "store-payment-recovery" ||
+    data.kind === "store-payment-instructions" ||
     data.kind === "raffle-payment-recovery"
   ) {
     // The payment recovery worker validates the token, hold status and expiry

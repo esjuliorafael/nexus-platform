@@ -87,18 +87,6 @@ export const CHANNEL_TEMPLATE_GROUPS: ChannelTemplateGroup[] = [
         ],
       },
       {
-        type: "PAYMENT_INSTRUCTIONS",
-        key: "whatsapp_global_store_payment_instructions",
-        label: "Instrucciones de pago",
-        variables: [
-          "{{order_id}}",
-          ...BANK_TEMPLATE_VARIABLES,
-          "{{time_store}}",
-          "{{order_url}}",
-        ],
-        simplifiedOnly: true,
-      },
-      {
         type: "ORDER_ITEM_CHANGED",
         key: "whatsapp_global_store_item_changed",
         label: "Cambio de producto en orden",
@@ -165,6 +153,18 @@ export const CHANNEL_TEMPLATE_GROUPS: ChannelTemplateGroup[] = [
           "{{item_list}}",
           "{{amount}}",
         ],
+      },
+      {
+        type: "PAYMENT_INSTRUCTIONS",
+        key: "whatsapp_global_store_payment_instructions",
+        label: "Instrucciones de pago",
+        variables: [
+          "{{order_id}}",
+          ...BANK_TEMPLATE_VARIABLES,
+          "{{time_store}}",
+          "{{order_url}}",
+        ],
+        simplifiedOnly: true,
       },
       {
         type: "PAYMENT_REFUNDED",

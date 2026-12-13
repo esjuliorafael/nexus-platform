@@ -14,6 +14,7 @@ import { getWhatsappMarketingOptInKeyword, getWhatsappMarketingOptOutKeyword, wh
 import { sendMarketingConsentConfirmation } from "../../../services/whatsapp/whatsapp-marketing-consent-confirmation.service";
 import { buildWhatsappAsyncFallbackPatch } from "../../../services/whatsapp/whatsapp-async-fallback";
 import { enqueueRafflePaymentInstructionsAfterDelivery } from "../../raffle/ticket-sales/raffle-payment-instructions-queue";
+import { enqueueStorePaymentInstructionsAfterDelivery } from "../orders/store-payment-instructions-queue";
 import { finalizeManualParticipationLinkDelivery } from "../../raffle/ticket-sales/raffle-participation-private-link-delivery";
 import { refreshRaffleDrawReminderCampaign } from "../../raffle/raffles/raffle-draw-reminder.service";
 import { getEvolutionConfigFromSettings } from "../../../services/evolution/evolution.config";
@@ -419,6 +420,10 @@ export async function evolutionWebhookRoutes(server: FastifyInstance) {
         (nextStatus === "delivered" ||
           nextStatus === "read" ||
           nextStatus === "failed");
+      if (nextStatus === "delivered" || nextStatus === "read") {
+        const status = shouldAdvanceStatus ? nextStatus : existing.status;
+        await enqueueStorePaymentInstructionsAfterDelivery(existing, status);
+      }
       const relatedJob = shouldResolveJob && existing.jobId
         ? await whatsappQueue.getJob(existing.jobId)
         : null;

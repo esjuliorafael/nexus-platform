@@ -1,4 +1,6 @@
 import { storePrisma } from "@nexus/db/store";
+import { reserveCampaignSend } from "./campaign-gate";
+import { recordProviderFailure } from "./communication-schedule";
 import { getWhatsappProvider } from "./whatsapp-provider.registry";
 import type {
   WhatsappOutboundMessage,
@@ -6,6 +8,7 @@ import type {
   WhatsappTransport,
 } from "./whatsapp-provider.types";
 import type { WhatsappDeliveryClass } from "./whatsapp-delivery-policy";
+import type { StoreReservationNotice } from "../../modules/store/orders/store-payment-instructions-policy";
 
 export type SendWhatsappAndLogParams = {
   transport: WhatsappTransport;
@@ -23,6 +26,7 @@ export type SendWhatsappAndLogParams = {
     policyClass?: WhatsappDeliveryClass;
     providerPriority?: readonly WhatsappProviderKind[];
     fallbackFromProvider?: WhatsappProviderKind;
+    storeReservationNotice?: StoreReservationNotice;
     metaBilling?: {
       category: "UTILITY" | "MARKETING" | "AUTHENTICATION";
       market: "MX" | "US" | "GT" | "UNKNOWN";
@@ -54,6 +58,7 @@ export function getInitialWhatsappLogStatus(
   messageId: string | null | undefined,
 ) {
   const normalized = String(providerStatus || "").toLowerCase();
+  if (messageId && ["delivered", "read"].includes(normalized)) return normalized;
   if (
     messageId &&
     ["accepted", "pending", "sent", "server_ack"].includes(normalized)
@@ -70,6 +75,7 @@ export async function sendWhatsappAndLog(
   const attempt = params.attempt ?? 1;
   const provider = getWhatsappProvider(params.transport);
   const identity = provider.getIdentity(params.transport);
+  await reserveCampaignSend(params.transport.provider, identity, params.recipientPhone, params.templateName);
 
   try {
     const result = await provider.send(
@@ -110,6 +116,7 @@ export async function sendWhatsappAndLog(
         );
       });
   } catch (error: any) {
+    recordProviderFailure(error);
     await storePrisma.whatsappMessageLog
       .create({
         data: {

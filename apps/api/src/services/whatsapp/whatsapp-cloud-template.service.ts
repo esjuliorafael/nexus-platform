@@ -644,7 +644,7 @@ export function getCloudTemplateContentHash(content: string) {
   return createHash("sha256").update(content.trim(), "utf8").digest("hex");
 }
 
-function isRichInvitation(type: CloudTemplateType) {
+export function isRichInvitation(type: CloudTemplateType) {
   return (
     type === "RAFFLE_INVITATION" ||
     type === "RAFFLE_INVITATION_UPCOMING" ||

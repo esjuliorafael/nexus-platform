@@ -4,6 +4,7 @@ import type {
   WhatsappJobRouting,
 } from "../../queues/whatsapp.queue";
 import type { WhatsappProviderKind } from "./whatsapp-provider.types";
+import type { StoreReservationNotice } from "../../modules/store/orders/store-payment-instructions-policy";
 
 const MAX_ASYNC_FALLBACK_DEPTH = 2;
 const TICKET_NOTIFICATION_KINDS = new Set([
@@ -16,6 +17,7 @@ const TICKET_NOTIFICATION_KINDS = new Set([
 export type WhatsappRoutingSnapshot = {
   route?: "DIRECT" | "PRINCIPAL_FALLBACK";
   preferredInstanceName?: string | null;
+  storeReservationNotice?: StoreReservationNotice;
 };
 
 export function buildWhatsappAsyncFallbackPatch(params: {
@@ -39,14 +41,21 @@ export function buildWhatsappAsyncFallbackPatch(params: {
 
   const fallbackProvider =
     params.failedProvider === "KAPSO" ? "EVOLUTION" : "KAPSO";
+  const job = params.originalJob;
+  const sameProviderOnly = job.kind === "raffle-invitation" ||
+    job.kind === "raffle-participant-coupon" ||
+    (job.kind === "raffle-communication-test" && job.requiresMarketingConsent);
+  if (sameProviderOnly && failedAtPrincipal) return null;
   const patch: WhatsappJobRouting = {
     forcePrincipal: failedAtPrincipal ? !hasPreferredChannel : true,
-    forceProvider: failedAtPrincipal ? fallbackProvider : undefined,
+    forceProvider: sameProviderOnly ? params.failedProvider : failedAtPrincipal ? fallbackProvider : undefined,
     forceEvolution: undefined,
     fallbackDepth: fallbackDepth + 1,
   };
 
   const sourceJobId = params.originalJob.sourceJobId || params.originalJobId;
+  const sourceNoticeTimestamp = job.sourceNoticeTimestamp ?? params.routing?.storeReservationNotice?.sourceTimestamp;
+  if (Number.isFinite(sourceNoticeTimestamp)) patch.sourceNoticeTimestamp = sourceNoticeTimestamp;
   return sourceJobId ? { ...patch, sourceJobId: String(sourceJobId) } : patch;
 }
 

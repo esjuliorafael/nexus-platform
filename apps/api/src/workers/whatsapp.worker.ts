@@ -1,17 +1,20 @@
-import { Worker, Job } from "bullmq";
+import { Worker, Job, UnrecoverableError, DelayedError } from "bullmq";
+import { campaignContext, WaitForSender } from "../services/whatsapp/campaign-gate";
+import { canRemind, formatTimeRemaining, jobCategory, nextSendAt, retryDelay } from "../services/whatsapp/communication-schedule";
+import { getActiveRaffleInvitationType } from "../modules/raffle/raffles/raffle-invitation.types";
+import { customerPhoneCandidates } from "../utils/customer-phone";
+import { canReceiveRafflePromotion } from "../services/whatsapp/campaign-preflight";
 import IORedis from "ioredis";
 import { storePrisma } from "@nexus/db/store";
 import { rafflePrisma } from "@nexus/db/raffle";
 import { resolveChannels } from "../services/evolution/channel.resolver";
-import { getEvolutionConfigFromSettings } from "../services/evolution/evolution.config";
-import { normalizePrincipalInstanceName } from "../services/evolution/whatsapp-delivery.service";
+import { resolveWhatsappChannels, channelSettingKeys } from "../services/whatsapp/channel-settings";
 import { sendBusinessWhatsappNotification } from "../services/whatsapp/whatsapp-business-delivery.service";
 import type { WhatsappJobData } from "../queues/whatsapp.queue";
 import type { OrderKind } from "../services/evolution/channel.resolver";
 import { queueName } from "../queues/queue-name";
 import { whatsappQueue } from "../queues/whatsapp.queue";
 import { formatRaffleTicketList } from "../utils/raffle-ticket-list";
-import { customerPhoneCandidates } from "../utils/customer-phone";
 import { refreshRaffleResultCampaign } from "../modules/raffle/raffles/raffle-result-communication.service";
 import {
   raffleDrawReminderService,
@@ -22,11 +25,14 @@ import { getRaffleInvitationTemplateType } from "../modules/raffle/raffles/raffl
 import { decryptRaffleAccessCode } from "../modules/raffle/raffles/raffle-access-code-crypto";
 import { refreshRaffleParticipantCouponCampaign } from "../modules/raffle/raffles/raffle-participant-coupon.service";
 import { paymentRecoveryService } from "../services/payment-recovery.service";
-import { isKapsoTenantDeliveryEnabled } from "../services/whatsapp/whatsapp-delivery-policy";
+
 import { createRaffleParticipationAccess } from "../modules/raffle/ticket-sales/raffle-participation-access.service";
 import { createParticipationLookupAccess } from "../modules/raffle/ticket-sales/raffle-participation-lookup.service";
 import { getParticipationUnitPrice } from "../modules/raffle/ticket-sales/shared-participation";
 import { createStoreOrderAccess } from "../modules/store/orders/store-order-access.service";
+import { canSendStorePaymentInstructions } from "../modules/store/orders/store-payment-instructions-policy";
+import { enqueueStorePaymentInstructionsAfterDelivery } from "../modules/store/orders/store-payment-instructions-queue";
+import { deliverStorePaymentInstructions, prepareAutomaticStorePaymentInstructions } from "../modules/store/orders/store-payment-instructions.service";
 import {
   getCloudTemplateDefaultContent,
   getCloudTemplateSimplifiedDefaultContent,
@@ -55,9 +61,34 @@ const SHARED_PARTICIPATION_INFO =
   "ℹ️ Participación compartida: pagas el 50% del boleto y, si resulta ganador, te corresponde el 50% del premio. Las oportunidades adicionales, si existen, se incluyen en tu participación y conservan la misma proporción.";
 const PARTICIPATION_TICKET_IMAGE_RETENTION_MS = 2 * 60 * 60 * 1000;
 
+async function defer(job: Job<WhatsappJobData>, token: string | undefined, until: number) {
+  await job.moveToDelayed(until, token);
+  throw new DelayedError();
+}
+
 export const whatsappWorker = new Worker<WhatsappJobData>(
   queueName("whatsapp-notifications"),
-  async (job: Job<WhatsappJobData>) => {
+  async (job: Job<WhatsappJobData>, token) => {
+    const now = Date.now();
+    const at = nextSendAt(jobCategory(job.data), now);
+    if (at > now) {
+      if (job.data.kind === "order-reminder" || job.data.kind === "reservation-reminder") return;
+      return defer(job, token, at);
+    }
+    return campaignContext.run({data: job.data, redis: connection}, () => processNotification(job, token));
+  },
+  { connection, concurrency: 5, settings: {
+    backoffStrategy: (attempts, _type, error, job) => {
+      if (!job) return -1;
+      if (job.data.kind === "raffle-ticket-image-cleanup" || job.data.kind === "raffle-draw-reminder-dispatch") {
+        return attempts < 3 ? 5000 * 2 ** (attempts - 1) : -1;
+      }
+      return retryDelay(jobCategory(job.data), attempts, error);
+    },
+  } },
+);
+
+async function processNotification(job: Job<WhatsappJobData>, token?: string) {
     const { data } = job;
     if (data.kind === "raffle-ticket-image-cleanup") {
       if (
@@ -88,14 +119,7 @@ export const whatsappWorker = new Worker<WhatsappJobData>(
         where: {
           key: {
             in: [
-              "whatsapp_evolution_url",
-              "whatsapp_evolution_key",
-              "whatsapp_evolution_instance",
-              "whatsapp_main_provider",
-              "whatsapp_main_delivery_strategy",
-              "whatsapp_kapso_delivery_enabled",
-              "whatsapp_main_kapso_phone_number_id",
-              "whatsapp_main_kapso_business_account_id",
+              ...channelSettingKeys,
               "whatsapp_global_store_res",
               "whatsapp_global_store_rel",
               "whatsapp_global_store_pay",
@@ -162,64 +186,15 @@ export const whatsappWorker = new Worker<WhatsappJobData>(
       );
     };
 
-    const envEvolutionConfig = await getEvolutionConfigFromSettings();
-    const globalUrl =
-      getSetting("whatsapp_evolution_url") || envEvolutionConfig.baseUrl;
-    const globalKey =
-      getSetting("whatsapp_evolution_key") || envEvolutionConfig.apiKey;
-    const principalInstanceName = normalizePrincipalInstanceName(
-      getSetting("whatsapp_evolution_instance"),
-    );
-    const principalInstance =
-      principalInstanceName && globalUrl && globalKey
-        ? {
-            instanceName: principalInstanceName,
-            baseUrl: globalUrl,
-            apiKey: globalKey,
-          }
-        : null;
-    // Specialized channels own their instance name; tenant-wide credentials are
-    // the default unless a channel explicitly provides dedicated credentials.
-    const resolvedWhatsappChannels = waChannels.map((channel) => ({
-      ...channel,
-      evolutionUrl: channel.evolutionUrl || globalUrl,
-      evolutionKey: channel.evolutionKey || globalKey,
-    }));
-    const principalWhatsapp = {
-      provider:
-        !forceEvolution && getSetting("whatsapp_main_provider") === "KAPSO"
-          ? ("KAPSO" as const)
-          : ("EVOLUTION" as const),
-      evolution: principalInstance,
-      kapsoPhoneNumberId:
-        getSetting("whatsapp_main_kapso_phone_number_id") || "",
-      kapsoBusinessAccountId:
-        getSetting("whatsapp_main_kapso_business_account_id") || "",
-      deliveryStrategy:
-        (getSetting("whatsapp_main_delivery_strategy") as
-          | "STANDARD"
-          | "KAPSO_PREFERRED"
-          | "EVOLUTION_ONLY"
-          | null) || "STANDARD",
-    };
-    const kapsoEnabled = isKapsoTenantDeliveryEnabled(
-      getSetting("whatsapp_kapso_delivery_enabled"),
-    );
+    const { principalWhatsapp, principalInstanceName, resolvedWhatsappChannels, kapsoEnabled } =
+      await resolveWhatsappChannels(settings, waChannels, forceEvolution);
 
     if (data.kind === "raffle-communication-test") {
-      if (data.requiresMarketingConsent) {
-        const preference =
-          await storePrisma.whatsappMarketingPreference.findFirst({
-            where: {
-              phone: { in: customerPhoneCandidates(data.recipientPhone) },
-            },
-            select: { status: true },
-          });
-        if (preference?.status !== "GRANTED") {
-          throw new Error(
+      if ((data.requiresMarketingConsent || data.communicationType === "PARTICIPANT_COUPON") &&
+        !(await canReceiveRafflePromotion(data.recipientPhone, !data.requiresMarketingConsent))) {
+          throw new UnrecoverableError(
             "El número del superadmin ya no tiene consentimiento para recibir promociones.",
           );
-        }
       }
 
       const raffleChannel = resolvedWhatsappChannels.find(
@@ -494,6 +469,9 @@ export const whatsappWorker = new Worker<WhatsappJobData>(
         values,
       );
       try {
+        if (recipient.campaign.raffle.resultPublishedAt?.getTime() !== recipient.campaign.resultPublishedAt.getTime()) {
+          throw new UnrecoverableError("Los resultados publicados cambiaron.");
+        }
         const sent = await sendBusinessWhatsappNotification({
           preferredChannel: forcePrincipal ? null : raffleChannel,
           principal: principalWhatsapp,
@@ -545,6 +523,12 @@ export const whatsappWorker = new Worker<WhatsappJobData>(
         await refreshRaffleResultCampaign(rafflePrisma, recipient.campaignId);
         return;
       } catch (error: any) {
+        if (error instanceof WaitForSender) {
+          await rafflePrisma.raffleResultRecipient.update({
+            where: { id: recipient.id }, data: {status: "PENDING", attempts: {decrement: 1}},
+          });
+          return defer(job, token, error.until);
+        }
         const message =
           error?.message || "No se pudo enviar la notificación de resultados.";
         const messageLog = await storePrisma.whatsappMessageLog.findFirst({
@@ -637,6 +621,10 @@ export const whatsappWorker = new Worker<WhatsappJobData>(
         values,
       );
       try {
+        if (recipient.campaign.drawDate.getTime() <= Date.now() ||
+            recipient.campaign.raffle.drawDate?.getTime() !== recipient.campaign.drawDate.getTime()) {
+          throw new UnrecoverableError("La fecha de esta comunicación ya no está vigente.");
+        }
         const sent = await sendBusinessWhatsappNotification({
           preferredChannel: forcePrincipal ? null : raffleChannel,
           principal: principalWhatsapp,
@@ -693,6 +681,12 @@ export const whatsappWorker = new Worker<WhatsappJobData>(
         );
         return;
       } catch (error: any) {
+        if (error instanceof WaitForSender) {
+          await rafflePrisma.raffleDrawReminderRecipient.update({
+            where: { id: recipient.id }, data: {status: "PENDING", attempts: {decrement: 1}},
+          });
+          return defer(job, token, error.until);
+        }
         const messageLog = await storePrisma.whatsappMessageLog.findFirst({
           where: { jobId: String(job.id ?? "") },
           orderBy: { id: "desc" },
@@ -738,7 +732,7 @@ export const whatsappWorker = new Worker<WhatsappJobData>(
       const recipient =
         await rafflePrisma.raffleParticipantCouponRecipient.findUnique({
           where: { id: data.campaignRecipientId },
-          include: { campaign: { include: { raffle: true } } },
+          include: { campaign: { include: { raffle: true, coupon: true } } },
         });
       if (!recipient) return;
       if (recipient.campaign.status === "CLOSED") return;
@@ -757,6 +751,15 @@ export const whatsappWorker = new Worker<WhatsappJobData>(
         values,
       );
       try {
+        data.compensation = recipient.campaign.purpose === "DATE_CHANGE";
+        const coupon = recipient.campaign.coupon;
+        if (!coupon.active || (coupon.expiresAt && coupon.expiresAt <= new Date()) ||
+            (coupon.usageLimit !== null && coupon.usedCount >= coupon.usageLimit)) {
+          throw new UnrecoverableError("El cupón ya no está disponible.");
+        }
+        if (!(await canReceiveRafflePromotion(recipient.phone, recipient.campaign.purpose === "DATE_CHANGE"))) {
+          throw new UnrecoverableError("Cupón omitido por preferencias de WhatsApp.");
+        }
         const sent = await sendBusinessWhatsappNotification({
           preferredChannel: forcePrincipal ? null : raffleChannel,
           principal: principalWhatsapp,
@@ -799,7 +802,7 @@ export const whatsappWorker = new Worker<WhatsappJobData>(
             lastError: null,
           },
         });
-        if (messageLog) {
+        if (messageLog && !data.compensation) {
           await storePrisma.whatsappMarketingPreference.updateMany({
             where: { phone: recipient.phone, status: "GRANTED" },
             data: { lastMarketingAt: new Date() },
@@ -811,6 +814,12 @@ export const whatsappWorker = new Worker<WhatsappJobData>(
         );
         return;
       } catch (error: any) {
+        if (error instanceof WaitForSender) {
+          await rafflePrisma.raffleParticipantCouponRecipient.update({
+            where: { id: recipient.id }, data: {status: "PENDING", attempts: {decrement: 1}},
+          });
+          return defer(job, token, error.until);
+        }
         const messageLog = await storePrisma.whatsappMessageLog.findFirst({
           where: { jobId: String(job.id ?? "") },
           orderBy: { id: "desc" },
@@ -853,7 +862,7 @@ export const whatsappWorker = new Worker<WhatsappJobData>(
       const recipient = await rafflePrisma.raffleInvitationRecipient.findUnique(
         {
           where: { id: data.campaignRecipientId },
-          include: { campaign: true },
+          include: { campaign: {include: {raffle: true}} },
         },
       );
       if (!recipient) return;
@@ -868,6 +877,19 @@ export const whatsappWorker = new Worker<WhatsappJobData>(
       );
 
       try {
+        const active = getActiveRaffleInvitationType(recipient.campaign.raffle);
+        if (!active || (recipient.campaign.invitationType !== "LEGACY" && active !== recipient.campaign.invitationType)) {
+          throw new UnrecoverableError("La invitación ya no corresponde al estado de la rifa.");
+        }
+        const participating = await rafflePrisma.ticketSale.findFirst({
+          where: {raffleId: recipient.campaign.raffleId, customerPhone: {in: customerPhoneCandidates(recipient.phone)},
+            paymentStatus: {in: ["PENDING","PAID"]}},
+          select: {id:true},
+        });
+        if (participating) throw new UnrecoverableError("El destinatario ya participa en esta rifa.");
+        if (!(await canReceiveRafflePromotion(recipient.phone))) {
+          throw new UnrecoverableError("Invitación omitida por preferencias de WhatsApp.");
+        }
         if (recipient.campaign.invitationType === "EARLY_ACCESS") {
           if (!recipient.campaign.accessCodeEncrypted) {
             throw new Error("RAFFLE_EARLY_ACCESS_CODE_REENTRY_REQUIRED");
@@ -940,6 +962,12 @@ export const whatsappWorker = new Worker<WhatsappJobData>(
         );
         return;
       } catch (error: any) {
+        if (error instanceof WaitForSender) {
+          await rafflePrisma.raffleInvitationRecipient.update({
+            where: { id: recipient.id }, data: {status: "PENDING", attempts: {decrement: 1}},
+          });
+          return defer(job, token, error.until);
+        }
         const message =
           error?.message || "No se pudo enviar la invitación de la rifa.";
         const messageLog = await storePrisma.whatsappMessageLog.findFirst({
@@ -960,6 +988,22 @@ export const whatsappWorker = new Worker<WhatsappJobData>(
         );
         throw error;
       }
+    }
+
+    if (data.kind === "store-payment-instructions") {
+      const prepared = await prepareAutomaticStorePaymentInstructions(data);
+      if (!prepared) return;
+      const sent = await deliverStorePaymentInstructions({
+        paymentInstructions: prepared.instructions,
+        preferredChannel: forcePrincipal ? null : resolveChannels(prepared.orderKind, resolvedWhatsappChannels).whatsappChannel,
+        principal: principalWhatsapp,
+        forceProvider,
+        kapsoEnabled,
+        jobId: String(job.id ?? ""),
+        attempt: job.attemptsMade + 1,
+      });
+      if (!sent) throw new Error("No se pudo enviar la plantilla de instrucciones de pago de la tienda.");
+      return;
     }
 
     if (
@@ -1048,6 +1092,9 @@ export const whatsappWorker = new Worker<WhatsappJobData>(
         return;
       }
 
+      if (data.kind === "order-reminder" && (order.status !== "PENDING" || !order.expiresAt ||
+        (data.deadline && order.expiresAt.toISOString() !== data.deadline) ||
+        !canRemind(order.createdAt.getTime(),order.expiresAt.getTime()))) return;
       let replacedProducts: {
         previous: string;
         replacement: string;
@@ -1142,8 +1189,8 @@ export const whatsappWorker = new Worker<WhatsappJobData>(
         bankInfo,
         "timeLimit" in data ? data.timeLimit : undefined,
         itemList,
-        "timeRemaining" in data && typeof data.timeRemaining === "string"
-          ? data.timeRemaining
+        data.kind === "order-reminder" && order.expiresAt
+          ? formatTimeRemaining(order.expiresAt)
           : undefined,
         orderUrl,
         replacedProducts
@@ -1155,7 +1202,17 @@ export const whatsappWorker = new Worker<WhatsappJobData>(
           : undefined,
       );
 
-      await sendBusinessWhatsappNotification({
+      const expiry = order.expiresAt?.toISOString() ?? null;
+      const notice = (data.kind === "order" || data.kind === "order-restored") &&
+        job.id && canSendStorePaymentInstructions(order,data.recipientPhone,expiry)
+        ? {
+          sourceJobId: data.sourceJobId || job.id,
+          sourceTimestamp: data.sourceNoticeTimestamp ?? job.timestamp,
+          sourceKind: data.kind,
+          orderKind: data.orderKind,
+          expiresAt: expiry,
+        } : undefined;
+      const sent = await sendBusinessWhatsappNotification({
         preferredChannel: forcePrincipal ? null : wa,
         principal: principalWhatsapp,
         scope: "STORE",
@@ -1205,7 +1262,19 @@ export const whatsappWorker = new Worker<WhatsappJobData>(
         kapsoEnabled,
         requiredCloudVariant:
           data.kind === "order-item-changed" ? "SIMPLIFIED" : undefined,
+        storeReservationNotice: notice,
       });
+      if (sent && notice) {
+        try {
+          const acknowledged = await storePrisma.whatsappMessageLog.findFirst({
+            where: {jobId: String(job.id), status: {in: ["delivered","read"]}},
+            orderBy: {id:"desc"},
+          });
+          if (acknowledged) await enqueueStorePaymentInstructionsAfterDelivery(acknowledged, acknowledged.status);
+        } catch (error) {
+          console.error("[Store payment instructions] Could not schedule the follow-up:", error);
+        }
+      }
     }
 
     if (data.kind === "raffle-opening") {
@@ -1360,6 +1429,12 @@ export const whatsappWorker = new Worker<WhatsappJobData>(
           },
         });
       } catch (error: any) {
+        if (error instanceof WaitForSender) {
+          await rafflePrisma.raffleOpeningSubscription.update({
+            where: {id: subscription.id}, data: {status:"PENDING"},
+          });
+          return defer(job, token, error.until);
+        }
         await rafflePrisma.raffleOpeningSubscription.update({
           where: { id: subscription.id },
           data: {
@@ -1482,6 +1557,20 @@ export const whatsappWorker = new Worker<WhatsappJobData>(
         orderBy: { ticketNumber: "asc" },
       });
       if (sales.length === 0) return;
+      if (data.kind === "reservation-reminder" && (!data.deadline ||
+        sales.some(sale => sale.paymentStatus !== "PENDING") ||
+        !canRemind(sales[0].createdAt.getTime(), Date.parse(data.deadline)))) return;
+      if (data.kind === "reservation-reminder") {
+        const changed = await rafflePrisma.raffleParticipationEvent.findFirst({
+          where: {
+            participationId: sales[0].reservationId || `sale-${sales[0].id}`,
+            eventType: {in: ["RESTORED", "PAYMENT_CONFIRMATION_REVERTED", "RESERVATION_DEADLINE_UPDATED"]},
+            createdAt: {gt: new Date(job.timestamp)},
+          },
+          select: {id: true},
+        });
+        if (changed) return;
+      }
 
       const principalTemplate =
         data.kind === "reservation"
@@ -1553,8 +1642,8 @@ export const whatsappWorker = new Worker<WhatsappJobData>(
         sales,
         raffleBankInfo,
         "timeLimit" in data ? data.timeLimit : undefined,
-        "timeRemaining" in data && typeof data.timeRemaining === "string"
-          ? data.timeRemaining
+        data.kind === "reservation-reminder" && data.deadline
+          ? formatTimeRemaining(new Date(data.deadline))
           : undefined,
         participationUrl,
         data.kind !== "reservation-cancelled",
@@ -1857,15 +1946,15 @@ export const whatsappWorker = new Worker<WhatsappJobData>(
         }
       }
     }
-  },
-  { connection, concurrency: 5 },
-);
+}
 
 whatsappWorker.on("failed", (job, err) => {
   console.error(`[WhatsApp Worker] Job ${job?.id} failed:`, err.message);
   if (
     job?.data.kind === "raffle-participation-link-manual" &&
-    job.attemptsMade >= Number(job.opts.attempts ?? 1)
+    (job.attemptsMade >= Number(job.opts.attempts ?? 1) ||
+      (typeof job.opts.backoff === "object" && job.opts.backoff.type === "communication-policy" &&
+        retryDelay(jobCategory(job.data), job.attemptsMade, err) < 0))
   ) {
     void finalizeManualParticipationLinkDelivery({
       rafflePrisma,

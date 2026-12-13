@@ -12,7 +12,7 @@ import {
   PrismaClient as StorePrismaClient,
   WhatsappMarketingConsentSource,
 } from "@prisma/client-store";
-import { reservationReminderQueue } from "../../../queues/reservation-reminder.queue";
+import { getRaffleReminderDelay, reservationReminderQueue } from "../../../queues/reservation-reminder.queue";
 import { ticketReleaseQueue } from "../../../queues/ticket-release.queue";
 import { whatsappQueue } from "../../../queues/whatsapp.queue";
 import { raffleNotificationService } from "../notifications/raffle-notification.service";
@@ -742,10 +742,7 @@ export const ticketSaleService = {
         { delay: Math.max(0, expectedReleaseAt.getTime() - Date.now()) },
       );
 
-      const reminderDelay = Math.max(
-        0,
-        expectedReleaseAt.getTime() - Date.now() - reminderHoursBefore * 3_600_000,
-      );
+      const reminderDelay = getRaffleReminderDelay(expectedReleaseAt, reminderHoursBefore);
       if (isReminderActive && reminderDelay > 0) {
         await reservationReminderQueue.add(
           "raffle-reminder",
@@ -1058,10 +1055,7 @@ export const ticketSaleService = {
         { delay: Math.max(0, expectedReleaseAt.getTime() - Date.now()) },
       );
 
-      const reminderDelay = Math.max(
-        0,
-        expectedReleaseAt.getTime() - Date.now() - reminderHoursBefore * 3600 * 1000,
-      );
+      const reminderDelay = getRaffleReminderDelay(expectedReleaseAt, reminderHoursBefore);
       if (isReminderActive && reminderDelay) {
         await reservationReminderQueue.add(
           "raffle-reminder",
@@ -1639,10 +1633,7 @@ export const ticketSaleService = {
             { delay: Math.max(0, expectedReleaseAt.getTime() - Date.now()) }
           );
 
-          const reminderDelay = Math.max(
-            0,
-            expectedReleaseAt.getTime() - Date.now() - reminderHoursBefore * 3600 * 1000,
-          );
+          const reminderDelay = getRaffleReminderDelay(expectedReleaseAt, reminderHoursBefore);
           if (
             paymentMethod === "TRANSFER" &&
             origin === TicketSaleOrigin.PARTICIPANT &&
@@ -1812,10 +1803,7 @@ export const ticketSaleService = {
         },
         { delay: Math.max(0, expectedReleaseAt.getTime() - Date.now()) },
       );
-      const reminderDelay = Math.max(
-        0,
-        expectedReleaseAt.getTime() - Date.now() - reminderHoursBefore * 3_600_000,
-      );
+      const reminderDelay = getRaffleReminderDelay(expectedReleaseAt, reminderHoursBefore);
       if (reminderActive && reminderDelay > 0) {
         await reservationReminderQueue.add(
           "raffle-reminder",

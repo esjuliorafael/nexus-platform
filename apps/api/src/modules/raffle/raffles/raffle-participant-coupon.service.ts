@@ -1,3 +1,4 @@
+import { assertRaffleCampaignReady } from "../../../services/whatsapp/campaign-preflight";
 import {
   Prisma,
   PrismaClient as RafflePrismaClient,
@@ -162,18 +163,20 @@ async function enqueueRecipients(
   for (const recipientId of recipientIds) {
     const recipient = await rafflePrisma.raffleParticipantCouponRecipient.findUnique({
       where: { id: recipientId },
-      select: { id: true, phone: true, attempts: true },
+      select: { id: true, phone: true, attempts: true, campaign: {select: {purpose: true}} },
     });
     if (!recipient) continue;
     await whatsappQueue.add(
       "raffle-participant-coupon",
       {
         kind: "raffle-participant-coupon",
+        compensation: recipient.campaign.purpose === "DATE_CHANGE",
         campaignRecipientId: recipient.id,
         recipientPhone: recipient.phone,
       },
       {
         jobId: `raffle-participant-coupon-${recipient.id}-${recipient.attempts + 1}`,
+        priority: recipient.campaign.purpose === "DATE_CHANGE" ? 1 : 2,
       },
     );
   }
@@ -375,6 +378,7 @@ export const raffleParticipantCouponService = {
       status: RaffleResultRecipientStatus.PENDING,
       lastError: null,
     }));
+    await assertRaffleCampaignReady("PARTICIPANT_COUPON");
     const campaign = await rafflePrisma.$transaction(async (tx) => {
       const created = await tx.raffleParticipantCouponCampaign.create({
         data: {
@@ -434,6 +438,7 @@ export const raffleParticipantCouponService = {
       (recipient) => recipient.status === RaffleResultRecipientStatus.FAILED,
     );
     if (!failed.length) throw new Error("NO_RETRYABLE_RECIPIENTS");
+    await assertRaffleCampaignReady("PARTICIPANT_COUPON");
     await enqueueRecipients(rafflePrisma, failed.map((recipient) => recipient.id));
     await rafflePrisma.raffleParticipantCouponRecipient.updateMany({
       where: { id: { in: failed.map((recipient) => recipient.id) } },

@@ -288,7 +288,7 @@ export const RaffleInvitationSection: React.FC<Props> = ({
       <NexusConfirmModal
         isOpen={confirmOpen}
         title="Enviar invitación"
-        message={`Se congelará una audiencia de ${eligible} destinatario${eligible === 1 ? "" : "s"} y se enviará “${invitationLabel}” para “${raffle.title}”. Solo se excluyen contactos que ya recibieron esta misma modalidad de invitación.`}
+        message={`Se preparará “${invitationLabel}” para ${eligible} destinatario${eligible === 1 ? "" : "s"} de “${raffle.title}”. Se excluyen participantes vigentes y contactos ya incluidos en otra invitación de esta rifa. El envío respeta los horarios y límites de frecuencia.`}
         confirmLabel="Enviar invitación"
         cancelLabel="Cancelar"
         tone="brand"

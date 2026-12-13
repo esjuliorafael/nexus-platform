@@ -1,3 +1,4 @@
+import { CampaignBlocked } from "../../../services/whatsapp/campaign-preflight";
 import { FastifyInstance } from "fastify";
 import { z } from "zod";
 import bcrypt from "bcrypt";
@@ -313,6 +314,9 @@ export async function raffleRoutes(server: FastifyInstance) {
           input,
         );
       } catch (error: any) {
+        if (error instanceof CampaignBlocked) {
+          return reply.status(409).send({ code: error.code, message: error.message });
+        }
         if (error?.issues) {
           return reply.status(400).send({
             message: "Validation error",
@@ -1434,6 +1438,9 @@ export async function raffleRoutes(server: FastifyInstance) {
           actor,
         );
       } catch (error: any) {
+        if (error instanceof CampaignBlocked) {
+          return reply.status(409).send({ code: error.code, message: error.message });
+        }
         if (error?.issues) {
           return reply
             .status(400)
@@ -1477,6 +1484,9 @@ export async function raffleRoutes(server: FastifyInstance) {
           actor,
         );
       } catch (error: any) {
+        if (error instanceof CampaignBlocked) {
+          return reply.status(409).send({ code: error.code, message: error.message });
+        }
         if (error?.issues)
           return reply
             .status(400)
@@ -1640,6 +1650,9 @@ export async function raffleRoutes(server: FastifyInstance) {
           actor,
         );
       } catch (error: any) {
+        if (error instanceof CampaignBlocked) {
+          return reply.status(409).send({ code: error.code, message: error.message });
+        }
         if (error?.issues) {
           return reply
             .status(400)
@@ -1701,6 +1714,9 @@ export async function raffleRoutes(server: FastifyInstance) {
           campaignId,
         );
       } catch (error: any) {
+        if (error instanceof CampaignBlocked) {
+          return reply.status(409).send({ code: error.code, message: error.message });
+        }
         if (error?.issues) {
           return reply
             .status(400)
@@ -1745,6 +1761,9 @@ export async function raffleRoutes(server: FastifyInstance) {
           actor,
         );
       } catch (error: any) {
+        if (error instanceof CampaignBlocked) {
+          return reply.status(409).send({ code: error.code, message: error.message });
+        }
         if (error?.issues) {
           return reply
             .status(400)
@@ -1864,6 +1883,9 @@ export async function raffleRoutes(server: FastifyInstance) {
           actor,
         );
       } catch (error: any) {
+        if (error instanceof CampaignBlocked) {
+          return reply.status(409).send({ code: error.code, message: error.message });
+        }
         if (error?.issues) {
           return reply.status(400).send({
             message: "Validation error",
@@ -1912,6 +1934,9 @@ export async function raffleRoutes(server: FastifyInstance) {
           actor,
         );
       } catch (error: any) {
+        if (error instanceof CampaignBlocked) {
+          return reply.status(409).send({ code: error.code, message: error.message });
+        }
         if (error?.issues) {
           return reply.status(400).send({
             message: "Validation error",
@@ -1995,6 +2020,9 @@ export async function raffleRoutes(server: FastifyInstance) {
           actor,
         );
       } catch (error: any) {
+        if (error instanceof CampaignBlocked) {
+          return reply.status(409).send({ code: error.code, message: error.message });
+        }
         if (error?.issues) {
           return reply.status(400).send({
             message: "Validation error",
@@ -2077,6 +2105,9 @@ export async function raffleRoutes(server: FastifyInstance) {
           campaignId,
         );
       } catch (error: any) {
+        if (error instanceof CampaignBlocked) {
+          return reply.status(409).send({ code: error.code, message: error.message });
+        }
         if (error?.issues) {
           return reply.status(400).send({
             message: "Validation error",

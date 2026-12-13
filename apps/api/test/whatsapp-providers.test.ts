@@ -187,7 +187,10 @@ test("cloud template catalog extracts stable unique variables and hashes content
 });
 
 test("cloud template catalog includes raffle invitations as marketing", () => {
-  assert.equal(CLOUD_TEMPLATE_SETTING_KEYS.length, 22);
+  for (const type of ["RAFFLE_INVITATION_UPCOMING", "RAFFLE_INVITATION_OPEN", "RAFFLE_EARLY_ACCESS"] as const) {
+    assert.ok(CLOUD_TEMPLATE_SETTING_KEYS.some(entry => entry.scope === "RAFFLES" && entry.type === type));
+    assert.equal(getCloudTemplateCategory(type), "MARKETING");
+  }
   assert.deepEqual(
     CLOUD_TEMPLATE_SETTING_KEYS.find(
       (template) => template.type === "RAFFLE_INVITATION",
@@ -211,7 +214,10 @@ test("specialized Cloud catalogs copy canonical Principal content", () => {
 
   const sources = buildCanonicalCloudTemplateSources(settings, ["STORE"]);
 
-  assert.equal(sources.length, 8);
+  assert.deepEqual(
+    sources.map(source => source.type).sort(),
+    CLOUD_TEMPLATE_SETTING_KEYS.filter(entry => entry.scope === "STORE").map(entry => entry.type).sort(),
+  );
   assert.equal(
     sources.find((source) => source.type === "RESERVATION")?.content,
     "Plantilla principal de apartado",

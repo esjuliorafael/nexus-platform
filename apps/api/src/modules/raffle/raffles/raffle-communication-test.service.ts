@@ -1,3 +1,4 @@
+import { assertRaffleCampaignReady } from "../../../services/whatsapp/campaign-preflight";
 import { randomUUID } from "node:crypto";
 import {
   PrismaClient as RafflePrismaClient,
@@ -160,6 +161,11 @@ export const raffleCommunicationTestService = {
               displayName,
             );
 
+    await assertRaffleCampaignReady(message.communicationType, {
+      sourceContent: message.sourceContent,
+      values: message.values,
+      mediaHeaderUrl: "mediaHeaderUrl" in message ? message.mediaHeaderUrl : undefined,
+    });
     const jobId = `raffle-communication-test-${raffleId}-${kind.toLowerCase()}-${randomUUID()}`;
     await whatsappQueue.add(
       "raffle-communication-test",

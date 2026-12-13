@@ -52,6 +52,7 @@ import {
 } from "../../../services/whatsapp/whatsapp-cloud-template-audit.service";
 import { whatsappQueue } from "../../../queues/whatsapp.queue";
 import { enqueueRafflePaymentInstructionsAfterDelivery } from "../../raffle/ticket-sales/raffle-payment-instructions-queue";
+import { enqueueStorePaymentInstructionsAfterDelivery } from "../orders/store-payment-instructions-queue";
 import { finalizeManualParticipationLinkDelivery } from "../../raffle/ticket-sales/raffle-participation-private-link-delivery";
 import {
   getWhatsappMarketingOptInKeyword,
@@ -1865,7 +1866,12 @@ export async function kapsoWebhookRoutes(server: FastifyInstance) {
       if (!existing) continue;
 
       const nextStatus = normalizeKapsoWebhookStatus(eventName, payload);
-      if (!shouldAdvanceKapsoStatus(existing.status, nextStatus)) continue;
+      if (!shouldAdvanceKapsoStatus(existing.status, nextStatus)) {
+        if (nextStatus === "delivered" || nextStatus === "read") {
+          await enqueueStorePaymentInstructionsAfterDelivery(existing, existing.status);
+        }
+        continue;
+      }
 
       const previousPayload =
         existing.responsePayload &&
@@ -1893,6 +1899,9 @@ export async function kapsoWebhookRoutes(server: FastifyInstance) {
         nextStatus === "delivered" ||
         nextStatus === "read" ||
         nextStatus === "failed";
+      if (nextStatus === "delivered" || nextStatus === "read") {
+        await enqueueStorePaymentInstructionsAfterDelivery(existing, nextStatus);
+      }
       const relatedJob = shouldResolveJob && existing.jobId
         ? await whatsappQueue.getJob(existing.jobId)
         : null;

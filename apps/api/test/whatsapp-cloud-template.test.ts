@@ -1,6 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  getWhatsappPolicyEntry,
+  resolveCommunicationRule,
+} from "../src/services/whatsapp/communication-policy";
+import { resolveWhatsappProviderPriority } from "../src/services/whatsapp/whatsapp-delivery-policy";
+import {
   buildCanonicalCloudTemplateSources,
   CLOUD_TEMPLATE_SETTING_KEYS,
   findCloudTemplateInCatalog,
@@ -30,6 +35,36 @@ import {
   kapsoClient,
   listKapsoTemplateCatalogCached,
 } from "../src/services/kapso/kapso.client";
+
+test("requires explicit classification and preserves provider order", () => {
+  const kapsoFirst = new Set([
+    "PAYMENT_CONFIRMED", "PAYMENT_REFUNDED", "RESULT_WINNER", "OPENING",
+    "RAFFLE_INVITATION", "RAFFLE_INVITATION_UPCOMING", "RAFFLE_INVITATION_OPEN",
+    "RAFFLE_EARLY_ACCESS", "PARTICIPANT_COUPON", "RESULT_PARTICIPANTS",
+  ]);
+  for (const { type } of CLOUD_TEMPLATE_SETTING_KEYS) {
+    assert.ok(getWhatsappPolicyEntry(type).rule.category);
+    assert.deepEqual(resolveWhatsappProviderPriority({ type }), kapsoFirst.has(type)
+      ? ["KAPSO", "EVOLUTION"] : ["EVOLUTION", "KAPSO"]);
+  }
+  assert.throws(() => resolveWhatsappProviderPriority({
+    type: "UNKNOWN" as never, deliveryStrategy: "KAPSO_PREFERRED",
+  }), /UNCLASSIFIED_COMMUNICATION/);
+});
+
+test("intent determines communication rules independently of the provider", () => {
+  assert.deepEqual(resolveCommunicationRule({ type: "PARTICIPANT_COUPON", purpose: "DATE_CHANGE" }),
+    { category: "OPERATIONAL", kapsoIntervalSeconds: 3 });
+  for (const purpose of ["OTHER", "SEASONAL_PROMOTION"] as const) {
+    assert.deepEqual(resolveCommunicationRule({ type: "PARTICIPANT_COUPON", purpose }),
+      { category: "PROMOTIONAL", kapsoIntervalSeconds: 5 });
+  }
+  assert.equal(resolveCommunicationRule({ type: "PAYMENT_INSTRUCTIONS", trigger: "AUTOMATIC" }).category, "TRANSACTIONAL");
+  assert.equal(resolveCommunicationRule({ type: "PAYMENT_INSTRUCTIONS", trigger: "REQUESTED" }).category, "ON_DEMAND");
+  for (const type of ["MARKETING_SUBSCRIBED", "MARKETING_UNSUBSCRIBED"] as const) {
+    assert.equal(resolveCommunicationRule({ type }).category, "ON_DEMAND");
+  }
+});
 
 test("does not consider a Cloud template healthy when Kapso was not checked", () => {
   assert.equal(

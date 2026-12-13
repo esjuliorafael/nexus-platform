@@ -1,3 +1,5 @@
+import { assertRaffleCampaignReady } from "../../../services/whatsapp/campaign-preflight";
+import { customerPhoneIdentity } from "../../../utils/customer-phone";
 import {
   Prisma,
   PrismaClient as RafflePrismaClient,
@@ -219,7 +221,7 @@ async function enqueueRecipients(
         campaignRecipientId: recipient.id,
         recipientPhone: recipient.phone,
       },
-      { jobId: `raffle-invitation-${recipient.id}-${recipient.attempts + 1}` },
+      { jobId: `raffle-invitation-${recipient.id}-${recipient.attempts + 1}`, priority: 2 },
     );
   }
 }
@@ -426,20 +428,20 @@ export const raffleInvitationCampaignService = {
         rules: audience.rules,
         targetRaffleId: raffleId,
         frequencyWindowDays,
-        excludeTargetRaffleParticipants: false,
+        excludeTargetRaffleParticipants: true,
       },
     );
     if (invitationType) {
       const previousRecipients =
         await rafflePrisma.raffleInvitationRecipient.findMany({
-          where: { campaign: { raffleId, invitationType } },
+          where: { campaign: { raffleId } },
           select: { phone: true },
         });
       const previouslyTargeted = new Set(
-        previousRecipients.map(({ phone }) => phone),
+        previousRecipients.map(({ phone }) => customerPhoneIdentity(phone)),
       );
       selection.eligible = selection.eligible.filter(
-        (profile) => !previouslyTargeted.has(profile.phone),
+        (profile) => !previouslyTargeted.has(customerPhoneIdentity(profile.phone)),
       );
     }
     selection.summary.eligible = selection.eligible.length;
@@ -517,21 +519,9 @@ export const raffleInvitationCampaignService = {
         rules: audience.rules,
         targetRaffleId: raffleId,
         frequencyWindowDays: input.frequencyWindowDays,
-        excludeTargetRaffleParticipants: false,
+        excludeTargetRaffleParticipants: true,
       },
     );
-    const previousRecipients =
-      await rafflePrisma.raffleInvitationRecipient.findMany({
-        where: { campaign: { raffleId, invitationType } },
-        select: { phone: true },
-      });
-    const previouslyTargeted = new Set(
-      previousRecipients.map(({ phone }) => phone),
-    );
-    selection.eligible = selection.eligible.filter(
-      (profile) => !previouslyTargeted.has(profile.phone),
-    );
-    selection.summary.eligible = selection.eligible.length;
     const openingDate = formatOpeningDate(raffle.participationStartsAt);
     const ticketPrice = formatPrice(raffle.ticketPrice);
     const coverSource =
@@ -558,7 +548,35 @@ export const raffleInvitationCampaignService = {
         );
       }
     }
+    const invitationValues = {
+        raffle_name: raffle.title,
+        raffle_description: buildInvitationDescription(raffle.shortDescription),
+        raffle_extra: buildInvitationExtra(raffle.additionalInfo),
+        opening_date: openingDate,
+        ticket_price: ticketPrice,
+        raffle_url: storefrontRaffleUrl(raffleId),
+        media_header_url: mediaHeaderUrl || "",
+    };
+    await assertRaffleCampaignReady(getRaffleInvitationTemplateType(invitationType), {
+      sourceContent: template,
+      mediaHeaderUrl: mediaHeaderUrl || undefined,
+      values: {
+        ...invitationValues,
+        customer_name: selection.eligible[0]?.displayName || "",
+        ...(invitationType === "EARLY_ACCESS"
+          ? { access_code: decryptRaffleAccessCode(raffle.earlyAccessCodeEncrypted!, raffleId) }
+          : {}),
+      },
+    });
     const campaign = await rafflePrisma.$transaction(async (tx) => {
+      // Serialize invitations for this raffle across variants and API processes.
+      await tx.$queryRaw`SELECT id FROM raffles WHERE id = ${raffleId} FOR UPDATE`;
+      const previousRecipients = await tx.raffleInvitationRecipient.findMany({
+        where: { campaign: { raffleId } },
+        select: { phone: true },
+      });
+      const alreadyInvited = new Set(previousRecipients.map(({ phone }) => customerPhoneIdentity(phone)));
+      const eligible = selection.eligible.filter(({phone}) => !alreadyInvited.has(customerPhoneIdentity(phone)));
       const created = await tx.raffleInvitationCampaign.create({
         data: {
           raffleId,
@@ -572,36 +590,28 @@ export const raffleInvitationCampaignService = {
           audienceRules: audience.rules as Prisma.InputJsonValue,
           frequencyWindowDays: input.frequencyWindowDays,
           status:
-            selection.eligible.length > 0
+            eligible.length > 0
               ? RaffleResultCampaignStatus.QUEUED
               : RaffleResultCampaignStatus.EMPTY,
           templateContent: template,
           principalTemplateContent: template,
-          totalRecipients: selection.eligible.length,
+          totalRecipients: eligible.length,
           initiatedByUserId: actor.userId ?? null,
           initiatedByName: actor.name,
           initiatedByRole: actor.role ?? null,
-          completedAt: selection.eligible.length ? null : new Date(),
+          completedAt: eligible.length ? null : new Date(),
         },
       });
-      if (selection.eligible.length) {
+      if (eligible.length) {
         await tx.raffleInvitationRecipient.createMany({
-          data: selection.eligible.map((profile) => {
+          data: eligible.map((profile) => {
             return {
               campaignId: created.id,
               phone: profile.phone,
               customerName: profile.displayName,
               payload: {
                 customer_name: profile.displayName,
-                raffle_name: raffle.title,
-                raffle_description: buildInvitationDescription(
-                  raffle.shortDescription,
-                ),
-                raffle_extra: buildInvitationExtra(raffle.additionalInfo),
-                opening_date: openingDate,
-                ticket_price: ticketPrice,
-                raffle_url: storefrontRaffleUrl(raffleId),
-                media_header_url: mediaHeaderUrl || "",
+                ...invitationValues,
               } as Prisma.InputJsonValue,
             };
           }),
@@ -635,6 +645,7 @@ export const raffleInvitationCampaignService = {
       (recipient) => recipient.status === RaffleResultRecipientStatus.FAILED,
     );
     if (!retryable.length) throw new Error("NO_RETRYABLE_RECIPIENTS");
+    await assertRaffleCampaignReady(getRaffleInvitationTemplateType(campaign.invitationType));
     await rafflePrisma.raffleInvitationRecipient.updateMany({
       where: { id: { in: retryable.map(({ id }) => id) } },
       data: { status: RaffleResultRecipientStatus.PENDING, lastError: null },

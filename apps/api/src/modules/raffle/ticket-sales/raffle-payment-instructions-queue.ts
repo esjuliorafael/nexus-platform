@@ -2,6 +2,7 @@ import type { Job } from "bullmq";
 import type { WhatsappJobData } from "../../../queues/whatsapp.queue";
 import { whatsappQueue } from "../../../queues/whatsapp.queue";
 import { getRafflePaymentInstructionsJobId } from "./raffle-payment-instructions";
+import { paymentInstructionJobOptions } from "../../../services/whatsapp/payment-instruction-job-options";
 
 export async function enqueueRafflePaymentInstructionsAfterDelivery(
   job: Pick<Job<WhatsappJobData>, "id" | "data">,
@@ -26,7 +27,7 @@ export async function enqueueRafflePaymentInstructionsAfterDelivery(
       forcePrincipal: data.forcePrincipal,
       forceProvider: data.forceProvider,
     },
-    { jobId: getRafflePaymentInstructionsJobId(sourceJobId) },
+    paymentInstructionJobOptions(getRafflePaymentInstructionsJobId(sourceJobId)),
   );
   return true;
 }

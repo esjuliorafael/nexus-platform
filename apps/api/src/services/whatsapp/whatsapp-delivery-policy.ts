@@ -1,7 +1,9 @@
 import type { CloudTemplateType } from "./whatsapp-cloud-template.service";
 import type { WhatsappProviderKind } from "./whatsapp-provider.types";
 
-export type WhatsappDeliveryClass = "CRITICAL" | "OPERATIONAL" | "CAMPAIGN";
+import { getWhatsappPolicyEntry, type TransportClass } from "./communication-policy";
+
+export type WhatsappDeliveryClass = TransportClass;
 export type WhatsappDeliveryStrategy =
   | "STANDARD"
   | "KAPSO_PREFERRED"
@@ -15,42 +17,13 @@ export type WhatsappDeliveryPolicy = {
 const KAPSO_FIRST = ["KAPSO", "EVOLUTION"] as const;
 const EVOLUTION_FIRST = ["EVOLUTION", "KAPSO"] as const;
 
-const CRITICAL_TYPES = new Set<CloudTemplateType>([
-  "PAYMENT_CONFIRMED",
-  "PAYMENT_REFUNDED",
-  "RESULT_WINNER",
-]);
-
-const CAMPAIGN_TYPES = new Set<CloudTemplateType>([
-  "OPENING",
-  "RAFFLE_INVITATION",
-  "RAFFLE_INVITATION_UPCOMING",
-  "RAFFLE_INVITATION_OPEN",
-  "RAFFLE_EARLY_ACCESS",
-  "PARTICIPANT_COUPON",
-  "RESULT_PARTICIPANTS",
-]);
-
 export function getWhatsappDeliveryPolicy(
   type: CloudTemplateType,
 ): WhatsappDeliveryPolicy {
-  if (CRITICAL_TYPES.has(type)) {
-    return {
-      classification: "CRITICAL",
-      providerPriority: KAPSO_FIRST,
-    };
-  }
-
-  if (CAMPAIGN_TYPES.has(type)) {
-    return {
-      classification: "CAMPAIGN",
-      providerPriority: KAPSO_FIRST,
-    };
-  }
-
+  const classification = getWhatsappPolicyEntry(type).transport;
   return {
-    classification: "OPERATIONAL",
-    providerPriority: EVOLUTION_FIRST,
+    classification,
+    providerPriority: classification === "OPERATIONAL" ? EVOLUTION_FIRST : KAPSO_FIRST,
   };
 }
 
@@ -60,6 +33,7 @@ export function resolveWhatsappProviderPriority(params: {
   kapsoEnabled?: boolean;
   deliveryStrategy?: WhatsappDeliveryStrategy;
 }) {
+  const policy = getWhatsappDeliveryPolicy(params.type);
   if (
     params.kapsoEnabled === false ||
     params.deliveryStrategy === "EVOLUTION_ONLY"
@@ -68,7 +42,7 @@ export function resolveWhatsappProviderPriority(params: {
   }
   if (params.forceProvider) return [params.forceProvider] as const;
   if (params.deliveryStrategy === "KAPSO_PREFERRED") return KAPSO_FIRST;
-  return getWhatsappDeliveryPolicy(params.type).providerPriority;
+  return policy.providerPriority;
 }
 
 export function isKapsoTenantDeliveryEnabled(value: unknown) {
