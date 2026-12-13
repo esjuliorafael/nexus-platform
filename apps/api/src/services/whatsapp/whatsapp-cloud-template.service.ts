@@ -269,7 +269,7 @@ const SIMPLIFIED_STORE_TEMPLATE_DEFAULT_CONTENTS: Partial<
   RESERVATION:
     "¡Hola, {{customer_name}}! ✅\n\nRecibimos tu orden #{{order_id}}.\n\n💰 Total: ${{amount}} MXN\n⏳ Plazo de pago: {{time_store}}\n\n🏦 Si pagarás por depósito o transferencia, responde PAGOS para recibir los datos bancarios de esta orden.\n\n🔎 Consulta los productos, el estado de tu orden y las instrucciones de pago en el botón Ver orden.\n\n{{order_url}}",
   PAYMENT_INSTRUCTIONS:
-    "Para continuar con el pago de tu orden #{{order_id}}:\n\n🏦 Información para tu pago:\n\nBanco: {{bank_name}}\nBeneficiario: {{bank_beneficiary}}\nNo. cuenta: {{bank_account}}\nCLABE: {{bank_clabe}}\nTarjeta: {{bank_card}}\n\n⏳ Tiempo disponible para pagar: {{time_store}}\n\n📎 Después de realizar el pago, envía tu comprobante por este medio.\n\n🔎 Consulta tu orden en el botón Ver orden.\n\n{{order_url}}",
+    "Para completar el pago de tu orden #{{order_id}}, usa los siguientes datos:\n\n🏦 Datos para el pago:\nBanco: {{bank_name}}\nBeneficiario: {{bank_beneficiary}}\nNo. cuenta: {{bank_account}}\nCLABE: {{bank_clabe}}\nTarjeta: {{bank_card}}\n\n💰 Total pendiente: ${{amount}} MXN\n⏳ Tiempo disponible para pagar: {{time_store}}\n\n📎 Después de realizar el pago, envía tu comprobante por este medio.\n\n🔎 Consulta el detalle de tu pedido en este enlace:\n\n{{order_url}}",
 };
 
 const SIMPLIFIED_STORE_TEMPLATE_ADDITIONAL_CONTENTS: Partial<
@@ -782,7 +782,14 @@ export function getCloudTemplateBodyContent(source: CloudTemplateSource) {
       : source.content;
   const providerContent = hasRaffleButton(source)
     ? adaptRaffleInvitationCopyForCloud(sourceContent, source.type)
-    : sourceContent;
+    : source.scope === "STORE" &&
+        source.type === "PAYMENT_INSTRUCTIONS" &&
+        hasOrderButton(source)
+      ? sourceContent.replace(
+          "🔎 Consulta el detalle de tu pedido en este enlace:",
+          "🔎 Pulsa Ver orden para consultar el detalle de tu pedido.",
+        )
+      : sourceContent;
   const content = providerContent
     .trim()
     .replace(

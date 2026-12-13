@@ -161,6 +161,7 @@ export const CHANNEL_TEMPLATE_GROUPS: ChannelTemplateGroup[] = [
         variables: [
           "{{order_id}}",
           ...BANK_TEMPLATE_VARIABLES,
+          "{{amount}}",
           "{{time_store}}",
           "{{order_url}}",
         ],
@@ -572,21 +573,21 @@ Recibimos tu orden #{{order_id}}.
 🔎 Consulta los productos, el estado de tu orden y las instrucciones de pago en el botón Ver orden.
 
 {{order_url}}`,
-  PAYMENT_INSTRUCTIONS: `Para continuar con el pago de tu orden #{{order_id}}:
+  PAYMENT_INSTRUCTIONS: `Para completar el pago de tu orden #{{order_id}}, usa los siguientes datos:
 
-🏦 Información para tu pago:
-
+🏦 Datos para el pago:
 Banco: {{bank_name}}
 Beneficiario: {{bank_beneficiary}}
 No. cuenta: {{bank_account}}
 CLABE: {{bank_clabe}}
 Tarjeta: {{bank_card}}
 
+💰 Total pendiente: \${{amount}} MXN
 ⏳ Tiempo disponible para pagar: {{time_store}}
 
 📎 Después de realizar el pago, envía tu comprobante por este medio.
 
-🔎 Consulta tu orden en el botón Ver orden.
+🔎 Consulta el detalle de tu pedido en este enlace:
 
 {{order_url}}`,
   RELEASE: `Hola, {{customer_name}}. \u26a0\uFE0F
@@ -674,6 +675,7 @@ const SIMPLIFIED_STORE_TEMPLATE_VARIABLES: Partial<
     "{{bank_account}}",
     "{{bank_clabe}}",
     "{{bank_card}}",
+    "{{amount}}",
     "{{time_store}}",
     "{{order_url}}",
   ],

@@ -375,14 +375,12 @@ test("provides payment instructions with the order URL as a Cloud API button", (
   assert.match(source.content, /\{\{bank_name\}\}/);
   assert.match(source.content, /\{\{time_store\}\}/);
   assert.match(source.content, /\{\{order_url\}\}/);
-  assert.doesNotMatch(
-    getCloudTemplateBodyContent(source),
-    /\{\{order_url\}\}/,
-  );
-  assert.match(
-    getCloudTemplateBodyContent(source),
-    /Consulta tu orden en el botón Ver orden/,
-  );
+  assert.match(source.content, /Total pendiente: \$\{\{amount\}\} MXN/);
+  assert.match(source.content, /en este enlace:\n\n\{\{order_url\}\}/);
+  const body = getCloudTemplateBodyContent(source);
+  assert.doesNotMatch(body, /en este enlace|\{\{order_url\}\}/);
+  assert.match(body, /Pulsa Ver orden para consultar el detalle de tu pedido\./);
+  assert.match(body, /Total pendiente: \$\{\{amount\}\} MXN/);
 });
 
 test("adds a separate raffle payment-instructions template without changing Store reminders", () => {
