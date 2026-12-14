@@ -1320,6 +1320,12 @@ export interface RaffleInvitationCampaign {
   totalRecipients: number;
   sentCount: number;
   failedCount: number;
+  failureCounts?: {
+    RETRYABLE: number;
+    REJECTED: number;
+    OMITTED: number;
+    NEEDS_REVIEW: number;
+  };
   initiatedByName: string | null;
   initiatedByRole: string | null;
   completedAt: string | null;

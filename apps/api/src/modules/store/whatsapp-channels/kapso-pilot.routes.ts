@@ -55,6 +55,7 @@ import {
 import { whatsappQueue } from "../../../queues/whatsapp.queue";
 import { enqueueRafflePaymentInstructionsAfterDelivery } from "../../raffle/ticket-sales/raffle-payment-instructions-queue";
 import { enqueueStorePaymentInstructionsAfterDelivery } from "../orders/store-payment-instructions-queue";
+import { reconcileRaffleInvitationReceipt, shouldKeepRaffleInvitationRejection } from "../../raffle/raffles/raffle-invitation-delivery";
 import { finalizeManualParticipationLinkDelivery } from "../../raffle/ticket-sales/raffle-participation-private-link-delivery";
 import {
   getWhatsappMarketingOptInKeyword,
@@ -1810,7 +1811,8 @@ export async function kapsoWebhookRoutes(server: FastifyInstance) {
       if (!existing) continue;
 
       const nextStatus = normalizeKapsoWebhookStatus(eventName, payload);
-      if (!shouldAdvanceKapsoStatus(existing.status, nextStatus)) {
+      if (!shouldAdvanceKapsoStatus(existing.status, nextStatus) || shouldKeepRaffleInvitationRejection(existing, nextStatus)) {
+        await reconcileRaffleInvitationReceipt(rafflePrisma, existing);
         if (nextStatus === "delivered" || nextStatus === "read") {
           await enqueueStorePaymentInstructionsAfterDelivery(existing, existing.status);
         }
@@ -1823,7 +1825,7 @@ export async function kapsoWebhookRoutes(server: FastifyInstance) {
         !Array.isArray(existing.responsePayload)
           ? (existing.responsePayload as Record<string, unknown>)
           : {};
-      await server.storePrisma.whatsappMessageLog.update({
+      const updatedLog = await server.storePrisma.whatsappMessageLog.update({
         where: { id: existing.id },
         data: {
           status: nextStatus,
@@ -1839,6 +1841,7 @@ export async function kapsoWebhookRoutes(server: FastifyInstance) {
           },
         },
       });
+      await reconcileRaffleInvitationReceipt(rafflePrisma, updatedLog);
       const shouldResolveJob =
         nextStatus === "delivered" ||
         nextStatus === "read" ||
@@ -1895,7 +1898,7 @@ export async function kapsoWebhookRoutes(server: FastifyInstance) {
               );
             }
           }
-          if (!fallbackScheduled) {
+          if (!fallbackScheduled && originalJob.data.kind !== "raffle-invitation") {
             const providerFallbackPatch = buildWhatsappAsyncFallbackPatch({
               failedProvider: "KAPSO",
               routing: routing as any,

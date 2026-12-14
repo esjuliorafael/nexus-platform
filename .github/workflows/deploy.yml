@@ -61,7 +61,7 @@ jobs:
       - name: Test WhatsApp Cloud template readiness
         run: pnpm --filter @nexus/api test:whatsapp-cloud-templates
 
-      - name: Test campaign cadence using compiled JavaScript
+      - name: Test campaign cadence and invitation routes using compiled JavaScript
         run: pnpm --filter @nexus/api test:campaign-cadence
         env:
           TEST_COMMUNICATION_REDIS_URL: redis://127.0.0.1:6379

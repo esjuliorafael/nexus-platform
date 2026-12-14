@@ -25,6 +25,8 @@ export class CampaignBlocked extends Error {
     message: string,
   ) {
     super(message);
+    Object.setPrototypeOf(this, new.target.prototype);
+    this.name = "CampaignBlocked";
   }
 }
 

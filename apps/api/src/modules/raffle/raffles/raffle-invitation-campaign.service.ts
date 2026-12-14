@@ -4,7 +4,6 @@ import {
   Prisma,
   PrismaClient as RafflePrismaClient,
   RaffleResultCampaignStatus,
-  RaffleResultRecipientStatus,
 } from "@prisma/client-raffle";
 import type { PrismaClient as StorePrismaClient } from "@prisma/client-store";
 import { whatsappQueue } from "../../../queues/whatsapp.queue";
@@ -14,7 +13,7 @@ import {
   type RaffleAudienceRules,
 } from "../intelligence/raffle-audience.schema";
 import { raffleAudienceService } from "../intelligence/raffle-audience.service";
-import { deriveRaffleResultCampaignStatus } from "./raffle-result-communication.utils";
+import { applyRaffleInvitationReceipt, getRaffleInvitationFailureKind, refreshRaffleInvitationCampaign } from "./raffle-invitation-delivery";
 import { ensureRaffleWhatsappHeader } from "./raffle-whatsapp-media.service";
 import {
   getActiveRaffleInvitationType,
@@ -172,37 +171,6 @@ async function resolveTemplate(
   };
 }
 
-export async function refreshRaffleInvitationCampaign(
-  rafflePrisma: RafflePrismaClient,
-  campaignId: string,
-) {
-  const grouped = await rafflePrisma.raffleInvitationRecipient.groupBy({
-    by: ["status"],
-    where: { campaignId },
-    _count: { _all: true },
-  });
-  const count = (status: RaffleResultRecipientStatus) =>
-    grouped.find((group) => group.status === status)?._count._all || 0;
-  const sentCount = count(RaffleResultRecipientStatus.SENT);
-  const failedCount = count(RaffleResultRecipientStatus.FAILED);
-  const processingCount =
-    count(RaffleResultRecipientStatus.PENDING) +
-    count(RaffleResultRecipientStatus.PROCESSING);
-  return rafflePrisma.raffleInvitationCampaign.update({
-    where: { id: campaignId },
-    data: {
-      status: deriveRaffleResultCampaignStatus({
-        sentCount,
-        failedCount,
-        processingCount,
-      }),
-      totalRecipients: sentCount + failedCount + processingCount,
-      sentCount,
-      failedCount,
-      completedAt: processingCount === 0 ? new Date() : null,
-    },
-  });
-}
 
 async function enqueueRecipients(
   rafflePrisma: RafflePrismaClient,
@@ -249,50 +217,24 @@ async function campaignView(
   const byId = new Map(logs.map((log) => [log.id, log]));
   let changed = false;
   for (const recipient of campaign.recipients) {
-    if (!recipient.messageLogId) continue;
-    const log = byId.get(recipient.messageLogId);
-    if (!log) continue;
-    const providerState = String(
-      log.providerStatus || log.status,
-    ).toLowerCase();
-    const nextStatus = ["sent", "delivered", "read", "server_ack"].includes(
-      providerState,
-    )
-      ? RaffleResultRecipientStatus.SENT
-      : providerState === "failed"
-        ? RaffleResultRecipientStatus.FAILED
-        : null;
-    if (nextStatus && nextStatus !== recipient.status) {
-      await rafflePrisma.raffleInvitationRecipient.update({
-        where: { id: recipient.id },
-        data: {
-          status: nextStatus,
-          sentAt:
-            nextStatus === RaffleResultRecipientStatus.SENT
-              ? recipient.sentAt || new Date()
-              : recipient.sentAt,
-          lastError:
-            nextStatus === RaffleResultRecipientStatus.FAILED
-              ? log.errorMessage || "El proveedor no entregó la invitación."
-              : null,
-        },
-      });
-      recipient.status = nextStatus;
-      changed = true;
-    }
+    const log = recipient.messageLogId ? byId.get(recipient.messageLogId) : null;
+    if (log && await applyRaffleInvitationReceipt(rafflePrisma, log, recipient)) changed = true;
   }
   if (changed) {
     await refreshRaffleInvitationCampaign(rafflePrisma, campaign.id);
     return campaignView(rafflePrisma, storePrisma, campaign.id);
   }
+  const failureCounts = { RETRYABLE: 0, REJECTED: 0, OMITTED: 0, NEEDS_REVIEW: 0 };
+  const recipients = campaign.recipients.map((recipient) => {
+    const log = recipient.messageLogId ? byId.get(recipient.messageLogId) : null;
+    const failureKind = getRaffleInvitationFailureKind(recipient, log);
+    if (failureKind) failureCounts[failureKind] += 1;
+    return { ...recipient, failureKind, messageLog: log || null };
+  });
   return {
     ...campaignWithoutSecret,
-    recipients: campaign.recipients.map((recipient) => ({
-      ...recipient,
-      messageLog: recipient.messageLogId
-        ? byId.get(recipient.messageLogId) || null
-        : null,
-    })),
+    failureCounts,
+    recipients,
   };
 }
 
@@ -636,24 +578,26 @@ export const raffleInvitationCampaignService = {
     raffleId: number,
     campaignId: string,
   ) {
-    const campaign = await rafflePrisma.raffleInvitationCampaign.findFirst({
+    const exists = await rafflePrisma.raffleInvitationCampaign.findFirst({
       where: { id: campaignId, raffleId },
-      include: { recipients: true },
+      select: { id: true },
     });
+    if (!exists) throw new Error("RAFFLE_INVITATION_CAMPAIGN_NOT_FOUND");
+    const campaign = await campaignView(rafflePrisma, storePrisma, campaignId);
     if (!campaign) throw new Error("RAFFLE_INVITATION_CAMPAIGN_NOT_FOUND");
-    const retryable = campaign.recipients.filter(
-      (recipient) => recipient.status === RaffleResultRecipientStatus.FAILED,
-    );
+    const retryable = campaign.recipients.filter((recipient) => recipient.failureKind === "RETRYABLE");
     if (!retryable.length) throw new Error("NO_RETRYABLE_RECIPIENTS");
     await assertRaffleCampaignReady(getRaffleInvitationTemplateType(campaign.invitationType));
-    await rafflePrisma.raffleInvitationRecipient.updateMany({
-      where: { id: { in: retryable.map(({ id }) => id) } },
-      data: { status: RaffleResultRecipientStatus.PENDING, lastError: null },
-    });
-    await enqueueRecipients(
-      rafflePrisma,
-      retryable.map(({ id }) => id),
-    );
+    const claimed: string[] = [];
+    for (const recipient of retryable) {
+      const updated = await rafflePrisma.raffleInvitationRecipient.updateMany({
+        where: { id: recipient.id, status: "FAILED", attempts: recipient.attempts, messageLogId: recipient.messageLogId },
+        data: { status: "PENDING", lastError: null, failureKind: null, messageLogId: null },
+      });
+      if (updated.count) claimed.push(recipient.id);
+    }
+    if (!claimed.length) throw new Error("NO_RETRYABLE_RECIPIENTS");
+    await enqueueRecipients(rafflePrisma, claimed);
     await refreshRaffleInvitationCampaign(rafflePrisma, campaign.id);
     return campaignView(rafflePrisma, storePrisma, campaign.id);
   },

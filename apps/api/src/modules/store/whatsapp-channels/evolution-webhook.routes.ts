@@ -15,6 +15,7 @@ import { sendMarketingConsentConfirmation } from "../../../services/whatsapp/wha
 import { buildWhatsappAsyncFallbackPatch } from "../../../services/whatsapp/whatsapp-async-fallback";
 import { enqueueRafflePaymentInstructionsAfterDelivery } from "../../raffle/ticket-sales/raffle-payment-instructions-queue";
 import { enqueueStorePaymentInstructionsAfterDelivery } from "../orders/store-payment-instructions-queue";
+import { reconcileRaffleInvitationReceipt, shouldKeepRaffleInvitationRejection } from "../../raffle/raffles/raffle-invitation-delivery";
 import { finalizeManualParticipationLinkDelivery } from "../../raffle/ticket-sales/raffle-participation-private-link-delivery";
 import { refreshRaffleDrawReminderCampaign } from "../../raffle/raffles/raffle-draw-reminder.service";
 import { getEvolutionConfigFromSettings } from "../../../services/evolution/evolution.config";
@@ -378,12 +379,10 @@ export async function evolutionWebhookRoutes(server: FastifyInstance) {
               existing.errorMessage ||
               "Evolution reportó fallo.",
           );
-      const shouldAdvanceStatus = shouldUpdateStatus(
-        existing.status,
-        nextStatus,
-      );
+      const shouldAdvanceStatus = shouldUpdateStatus(existing.status, nextStatus) &&
+        !shouldKeepRaffleInvitationRejection(existing, nextStatus);
 
-      await server.storePrisma.whatsappMessageLog.update({
+      const updatedLog = await server.storePrisma.whatsappMessageLog.update({
         where: { id: existing.id },
         data: {
           status: shouldAdvanceStatus ? nextStatus : existing.status,
@@ -414,6 +413,7 @@ export async function evolutionWebhookRoutes(server: FastifyInstance) {
             : existing.errorMessage,
         },
       });
+      await reconcileRaffleInvitationReceipt(rafflePrisma, updatedLog);
 
       const shouldResolveJob =
         shouldAdvanceStatus &&
@@ -484,7 +484,7 @@ export async function evolutionWebhookRoutes(server: FastifyInstance) {
           typeof responsePayload.nexusRouting === "object"
             ? (responsePayload.nexusRouting as Record<string, unknown>)
             : null;
-        const fallbackPatch = originalJob
+        const fallbackPatch = originalJob && originalJob.data.kind !== "raffle-invitation"
           ? buildWhatsappAsyncFallbackPatch({
               failedProvider: "EVOLUTION",
               routing: routing as any,

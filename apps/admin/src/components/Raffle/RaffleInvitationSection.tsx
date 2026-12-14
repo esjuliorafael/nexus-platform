@@ -49,6 +49,9 @@ const campaignInvitationTypeLabel: Record<
   EARLY_ACCESS: "Acceso anticipado con código",
 };
 
+const isActiveCampaign = (campaign: RaffleInvitationCampaign) =>
+  !campaign.completedAt && ["QUEUED", "PROCESSING", "PARTIAL"].includes(campaign.status);
+
 export const RaffleInvitationSection: React.FC<Props> = ({
   raffle,
   canSendMessages,
@@ -86,9 +89,7 @@ export const RaffleInvitationSection: React.FC<Props> = ({
 
   React.useEffect(() => {
     if (
-      !overview?.campaigns.some((campaign) =>
-        ["QUEUED", "PROCESSING", "PARTIAL"].includes(campaign.status),
-      )
+      !overview?.campaigns.some(isActiveCampaign)
     ) {
       return;
     }
@@ -119,15 +120,19 @@ export const RaffleInvitationSection: React.FC<Props> = ({
   };
 
   const retry = async (campaignId: string) => {
+    if (submitting) return;
     try {
+      setSubmitting(true);
       await apiRaffles.retryInvitationCampaign(raffle.id, campaignId);
-      showToast("Invitaciones fallidas reenviadas");
+      showToast("Invitaciones reintentables puestas en cola");
       await load();
     } catch (error: any) {
       showToast(
         error?.response?.data?.message || "No se pudo realizar el reintento.",
         "error",
       );
+    } finally {
+      setSubmitting(false);
     }
   };
 
@@ -142,8 +147,10 @@ export const RaffleInvitationSection: React.FC<Props> = ({
     raffle.earlyAccessConfigured &&
     !raffle.earlyAccessCodeAvailable;
   const hasActiveCampaign = Boolean(
-    latest && ["QUEUED", "PROCESSING", "PARTIAL"].includes(latest.status),
+    latest && isActiveCampaign(latest),
   );
+  const failureCounts = latest?.failureCounts;
+  const retryable = failureCounts?.RETRYABLE ?? 0;
 
   return (
     <>
@@ -213,13 +220,14 @@ export const RaffleInvitationSection: React.FC<Props> = ({
                   className="flex w-full flex-col md:w-auto md:flex-row md:flex-wrap md:justify-end"
                   style={{ gap: "var(--space-sm)" }}
                 >
-                  {latest?.failedCount > 0 && (
+                  {latest && retryable > 0 && (
                     <NexusCardButton
                       variant="secondary"
                       icon={RefreshCw}
+                      disabled={submitting || loading}
                       onClick={() => void retry(latest.id)}
                     >
-                      Reintentar fallidas
+                      Reintentar ({retryable})
                     </NexusCardButton>
                   )}
                   <RaffleCommunicationTestButton
@@ -276,9 +284,22 @@ export const RaffleInvitationSection: React.FC<Props> = ({
                 </div>
                 <span className="text-secondary text-text-muted">
                   {campaignInvitationTypeLabel[latest.invitationType]} ·{" "}
-                  {latest.sentCount} enviadas · {latest.failedCount} fallidas ·{" "}
+                  {latest.sentCount} enviadas ·{" "}
                   {latest.totalRecipients} destinatarios
                 </span>
+                <div className="flex flex-wrap text-secondary text-text-muted tabular-nums" style={{ gap: "var(--space-sm)" }}>
+                  <span>{Math.max(0, latest.totalRecipients - latest.sentCount - latest.failedCount)} en proceso</span>
+                  {failureCounts ? (
+                    <>
+                      <span>{retryable} reintentables</span>
+                      <span>{failureCounts.REJECTED} rechazadas</span>
+                      <span>{failureCounts.OMITTED} omitidas</span>
+                      {failureCounts.NEEDS_REVIEW > 0 && <span>{failureCounts.NEEDS_REVIEW} por revisar</span>}
+                    </>
+                  ) : (
+                    <span>{latest.failedCount} fallidas</span>
+                  )}
+                </div>
               </div>
             </div>
           )}

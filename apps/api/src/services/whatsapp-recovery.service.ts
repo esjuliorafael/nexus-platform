@@ -240,7 +240,7 @@ async function runFailedWhatsappJobsRecovery(instanceName: string) {
   for (const jobId of jobIds) {
     if (completedJobIds.has(jobId)) continue;
     const job = await whatsappQueue.getJob(jobId);
-    if (!job || (await job.getState()) !== "failed") continue;
+    if (!job || job.data.kind === "raffle-invitation" || (await job.getState()) !== "failed") continue;
 
     const result = await recoverJob(job);
     if (result === "recovered") recovered += 1;

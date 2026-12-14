@@ -27,6 +27,14 @@ export class WaitForSender extends Error {
 
 // The actual sender is only known after channel resolution and failover.
 // Reserve cadence and recipient quota together, without sleeping in a worker.
+export class CampaignOmitted extends UnrecoverableError {
+  constructor(message: string) {
+    super(message);
+    Object.setPrototypeOf(this, new.target.prototype);
+    this.name = "CampaignOmitted";
+  }
+}
+
 export const reserveSend = `
 local now = tonumber(ARGV[1])
 local interval = tonumber(ARGV[2])
@@ -100,7 +108,7 @@ export async function reserveCampaignSend(
     ),
   );
   if (wait < 0)
-    throw new UnrecoverableError(
+    throw new CampaignOmitted(
       "Límite de promociones alcanzado para este destinatario.",
     );
   if (wait > 0)

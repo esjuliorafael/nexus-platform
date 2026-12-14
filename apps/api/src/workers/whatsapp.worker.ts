@@ -1,6 +1,6 @@
 import { Worker, Job, UnrecoverableError, DelayedError } from "bullmq";
-import { campaignContext, WaitForSender } from "../services/whatsapp/campaign-gate";
-import { canRemind, formatTimeRemaining, jobCategory, nextSendAt, retryDelay } from "../services/whatsapp/communication-schedule";
+import { campaignContext, CampaignOmitted, WaitForSender } from "../services/whatsapp/campaign-gate";
+import { canRemind, formatTimeRemaining, isSafeProviderFailure, jobCategory, nextSendAt, retryDelay } from "../services/whatsapp/communication-schedule";
 import { getActiveRaffleInvitationType } from "../modules/raffle/raffles/raffle-invitation.types";
 import { customerPhoneCandidates } from "../utils/customer-phone";
 import { canReceiveRafflePromotion } from "../services/whatsapp/campaign-preflight";
@@ -20,7 +20,7 @@ import {
   raffleDrawReminderService,
   refreshRaffleDrawReminderCampaign,
 } from "../modules/raffle/raffles/raffle-draw-reminder.service";
-import { refreshRaffleInvitationCampaign } from "../modules/raffle/raffles/raffle-invitation-campaign.service";
+import { applyRaffleInvitationReceipt, refreshRaffleInvitationCampaign } from "../modules/raffle/raffles/raffle-invitation-delivery";
 import { getRaffleInvitationTemplateType } from "../modules/raffle/raffles/raffle-invitation.types";
 import { decryptRaffleAccessCode } from "../modules/raffle/raffles/raffle-access-code-crypto";
 import { refreshRaffleParticipantCouponCampaign } from "../modules/raffle/raffles/raffle-participant-coupon.service";
@@ -855,6 +855,8 @@ async function processNotification(job: Job<WhatsappJobData>, token?: string) {
           status: "PROCESSING",
           attempts: { increment: 1 },
           lastError: null,
+          failureKind: null,
+          messageLogId: null,
         },
       });
       if (claimed.count === 0) return;
@@ -879,16 +881,16 @@ async function processNotification(job: Job<WhatsappJobData>, token?: string) {
       try {
         const active = getActiveRaffleInvitationType(recipient.campaign.raffle);
         if (!active || (recipient.campaign.invitationType !== "LEGACY" && active !== recipient.campaign.invitationType)) {
-          throw new UnrecoverableError("La invitación ya no corresponde al estado de la rifa.");
+          throw new CampaignOmitted("La invitación ya no corresponde al estado de la rifa.");
         }
         const participating = await rafflePrisma.ticketSale.findFirst({
           where: {raffleId: recipient.campaign.raffleId, customerPhone: {in: customerPhoneCandidates(recipient.phone)},
             paymentStatus: {in: ["PENDING","PAID"]}},
           select: {id:true},
         });
-        if (participating) throw new UnrecoverableError("El destinatario ya participa en esta rifa.");
+        if (participating) throw new CampaignOmitted("El destinatario ya participa en esta rifa.");
         if (!(await canReceiveRafflePromotion(recipient.phone))) {
-          throw new UnrecoverableError("Invitación omitida por preferencias de WhatsApp.");
+          throw new CampaignOmitted("Invitación omitida por preferencias de WhatsApp.");
         }
         if (recipient.campaign.invitationType === "EARLY_ACCESS") {
           if (!recipient.campaign.accessCodeEncrypted) {
@@ -934,23 +936,21 @@ async function processNotification(job: Job<WhatsappJobData>, token?: string) {
           where: { jobId: String(job.id ?? "") },
           orderBy: { id: "desc" },
         });
-        const waitsForProviderResolution =
-          messageLog?.provider === "KAPSO" &&
-          ["accepted", "pending"].includes(
-            String(
-              messageLog.providerStatus || messageLog.status,
-            ).toLowerCase(),
-          );
-        await rafflePrisma.raffleInvitationRecipient.update({
-          where: { id: recipient.id },
+        await rafflePrisma.raffleInvitationRecipient.updateMany({
+          where: { id: recipient.id, attempts: recipient.attempts, status: "PROCESSING" },
           data: {
-            status: waitsForProviderResolution ? "PROCESSING" : "SENT",
-            sentAt: waitsForProviderResolution ? null : new Date(),
             messageLogId: messageLog?.id ?? null,
-            lastError: null,
+            ...(!messageLog?.messageId ? {
+              status: "FAILED" as const,
+              failureKind: "NEEDS_REVIEW",
+              lastError: "El proveedor no devolvió un identificador de mensaje.",
+            } : {}),
           },
         });
-        if (messageLog) {
+        if (messageLog?.messageId) {
+          // A receipt may have arrived between the provider response and linking this attempt.
+          const latestLog = await storePrisma.whatsappMessageLog.findUnique({ where: { id: messageLog.id } });
+          if (latestLog) await applyRaffleInvitationReceipt(rafflePrisma, latestLog);
           await storePrisma.whatsappMarketingPreference.updateMany({
             where: { phone: recipient.phone, status: "GRANTED" },
             data: { lastMarketingAt: new Date() },
@@ -974,10 +974,19 @@ async function processNotification(job: Job<WhatsappJobData>, token?: string) {
           where: { jobId: String(job.id ?? "") },
           orderBy: { id: "desc" },
         });
-        await rafflePrisma.raffleInvitationRecipient.update({
-          where: { id: recipient.id },
+        const safeRetry = isSafeProviderFailure(error) && !messageLog?.messageId;
+        const autoRetry = safeRetry && job.attemptsMade + 1 < Number(job.opts.attempts ?? 1) &&
+          retryDelay("PROMOTIONAL", job.attemptsMade + 1, error) >= 0;
+        const statusCode = Number(error?.statusCode ?? error?.response?.status);
+        const failureKind = error instanceof CampaignOmitted ? "OMITTED" :
+          safeRetry ? "RETRYABLE" :
+          statusCode >= 400 && statusCode < 500 && statusCode !== 409 && statusCode !== 429 ? "REJECTED" :
+          "NEEDS_REVIEW";
+        await rafflePrisma.raffleInvitationRecipient.updateMany({
+          where: { id: recipient.id, attempts: recipient.attempts, status: "PROCESSING" },
           data: {
-            status: "FAILED",
+            status: autoRetry ? "PENDING" : "FAILED",
+            failureKind: autoRetry ? null : failureKind,
             lastError: message,
             messageLogId: messageLog?.id ?? null,
           },
@@ -986,6 +995,9 @@ async function processNotification(job: Job<WhatsappJobData>, token?: string) {
           rafflePrisma,
           recipient.campaignId,
         );
+        if (messageLog?.messageId && safeRetry === false) {
+          throw new UnrecoverableError(message);
+        }
         throw error;
       }
     }

@@ -120,6 +120,10 @@ export function jobCategory(data: WhatsappJobData): CommunicationCategory {
 
 const safeProviderErrors = new WeakSet<object>();
 
+export function isSafeProviderFailure(error: unknown) {
+  return Boolean(error && typeof error === "object" && safeProviderErrors.has(error));
+}
+
 export function recordProviderFailure(error: any) {
   // Read timeouts and broken connections after writing are ambiguous, not safe retries.
   const code = error?.cause?.code ?? error?.code;
@@ -141,7 +145,7 @@ export function retryDelay(
   error: Error | undefined,
 ) {
   const seconds = policy.categories[category].retrySeconds[failures - 1];
-  return error && safeProviderErrors.has(error) && seconds
+  return isSafeProviderFailure(error) && seconds
     ? seconds * 1000
     : -1;
 }
