@@ -19,6 +19,9 @@ export const campaignContext = new AsyncLocalStorage<{
 export class WaitForSender extends Error {
   constructor(readonly until: number) {
     super("Esperando turno de envío");
+    // The API downlevels Error subclasses when compiling for production.
+    Object.setPrototypeOf(this, new.target.prototype);
+    this.name = "WaitForSender";
   }
 }
 
